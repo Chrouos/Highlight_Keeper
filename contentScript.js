@@ -1883,7 +1883,13 @@ const restorePreviewUndo = async (undo) => {
 
 // 側欄不一定收得到 storage 事件（內容沒變時），明確通知它重讀。
 const notifyPageChanged = () => {
-  chrome.runtime.sendMessage({ type: "HK_PAGE_CHANGED", pageKey }).catch(() => {});
+  try {
+    const runtime = chrome.runtime;
+    if (!runtime?.id) return;
+    runtime.sendMessage({ type: "HK_PAGE_CHANGED", pageKey }).catch(() => {});
+  } catch (error) {
+    if (error?.message !== "Extension context invalidated.") throw error;
+  }
 };
 
 const cancelPreviewHighlights = async () => {
@@ -6172,6 +6178,7 @@ let restoreTimer = 0;
 let restoreRunning = false;
 let restoreQueued = false;
 const attemptRestoreHighlights = async (attempt = 0) => {
+  if (!chrome.runtime?.id) return;
   if (restoreRunning) {
     restoreQueued = true;
     return;
@@ -6180,6 +6187,8 @@ const attemptRestoreHighlights = async (attempt = 0) => {
   restoreRunning = true;
   try {
     await runRestoreAttempt(attempt);
+  } catch (error) {
+    if (chrome.runtime?.id) throw error;
   } finally {
     restoreRunning = false;
     if (restoreQueued) {
@@ -6694,6 +6703,7 @@ const onUrlChanged = (next) => {
 };
 
 const synchronizeCurrentLocation = () => {
+  if (!chrome.runtime?.id) return;
   const current = normalizePageKey(window.location.href);
   if (current === observedLocation) return;
   observedLocation = current;
@@ -6701,6 +6711,7 @@ const synchronizeCurrentLocation = () => {
 };
 
 const handleLocationChange = () => {
+  if (!chrome.runtime?.id) return;
   let next;
   try {
     next = normalizePageKey(window.location.href);
@@ -6712,6 +6723,7 @@ const handleLocationChange = () => {
   if (urlChangeTimer) window.clearTimeout(urlChangeTimer);
   urlChangeTimer = window.setTimeout(() => {
     urlChangeTimer = null;
+    if (!chrome.runtime?.id) return;
     let settled;
     try {
       settled = normalizePageKey(window.location.href);
@@ -6750,7 +6762,13 @@ if (!window.__hkUrlWatcherInstalled) {
   window.addEventListener("hashchange", handleLocationChange);
   window.addEventListener(LOCATION_CHANGE_EVENT, handleLocationChange);
   // Content scripts run in an isolated world and cannot observe every page-side history call.
-  window.setInterval(handleLocationChange, 500);
+  const poll = window.setInterval(() => {
+    if (!chrome.runtime?.id) {
+      window.clearInterval(poll);
+      return;
+    }
+    handleLocationChange();
+  }, 500);
 }
 
 // ── 分享連結收件端 ─────────────────────────────────────────────
@@ -7554,9 +7572,12 @@ globalThis.HkDeskBridge = {
       const block=mark.closest("p,li,blockquote,pre,h1,h2,h3,h4,td") || mark.parentElement;
       const article=mark.closest("article,.markdown-body,.prose,[role=article]");
       const column=(article || block)?.getBoundingClientRect() || rect;
-      return {id,rect:{left:rect.left,right:rect.right,top:rect.top,bottom:rect.bottom},column:{left:column.left,right:column.right}};
+      const fragments=[...(getHighlightVisualElement(mark)?.getClientRects?.() || [])]
+        .filter(part=>part.right>part.left&&part.bottom>part.top&&part.bottom>0&&part.top<innerHeight);
+      return {id,rect:{left:rect.left,right:rect.right,top:rect.top,bottom:rect.bottom},column:{left:column.left,right:column.right},fragments:fragments.length?fragments:[rect]};
     }).filter(Boolean).sort((a,b)=>Math.abs(a.rect.top-innerHeight*.44)-Math.abs(b.rect.top-innerHeight*.44));
-    return anchors[0]?[anchors[0]]:[];
+    if(!anchors.length)return [];
+    return [{...anchors[0],fragments:anchors.flatMap(anchor=>anchor.fragments)}];
   }),
   focus: (key, id) => {
     if (key !== pageKey) return false;

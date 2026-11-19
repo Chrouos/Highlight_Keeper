@@ -19,16 +19,18 @@ const start = source.indexOf('const LOCATION_CHANGE_EVENT = "hk:locationchange"'
 const end = source.indexOf("// ── 分享連結收件端", start);
 assert.ok(start >= 0 && end > start);
 const interval = [];
+const stoppedIntervals = [];
 const timeouts = [];
 const notified = [];
 const windowMock = {
   location: { href: "https://ai.kitmori.com/zh/daily" },
   setInterval: (fn) => interval.push(fn),
   setTimeout: (fn) => { timeouts.push(fn); return timeouts.length; },
+  clearInterval: (id) => stoppedIntervals.push(id),
   clearTimeout() {}, addEventListener() {}, dispatchEvent() {},
 };
 const context = {
-  window: windowMock, history: { pushState() {}, replaceState() {} }, Event: class {},
+  chrome: { runtime: { id: "test" } }, window: windowMock, history: { pushState() {}, replaceState() {} }, Event: class {},
   pageKey: "https://ai.kitmori.com/zh/daily", highlightPanelState: {}, orphanHighlightCount: 0, orphanNotified: false,
   document: { querySelectorAll: () => [] }, HIGHLIGHT_CLASS: "hk-highlight", unwrapHighlightElement() {},
   updateOrphanNotice() {}, attemptRestoreHighlights() {}, refreshHighlightPanelIfVisible() {},
@@ -53,4 +55,29 @@ assert.equal(context.pageKey, windowMock.location.href, "returning to the list r
 windowMock.location.href = "https://ai.kitmori.com/zh/article/another";
 vm.runInContext("synchronizeCurrentLocation()", context);
 assert.equal(context.pageKey, windowMock.location.href, "a request immediately after navigation uses the new page");
-console.log("SPA navigation passed: route changes update the article key and notify the sidebar.");
+windowMock.location.href = "https://ai.kitmori.com/zh/article/after-reload";
+interval[0]();
+assert.equal(timeouts.length, 1, "route update is queued before reload");
+delete context.chrome.runtime.id;
+timeouts.shift()();
+assert.equal(notified.length, 3, "a queued route update is skipped after extension reload");
+interval[0]();
+assert.deepEqual(stoppedIntervals, [1], "the stale content script stops polling");
+
+const notifyStart = source.indexOf("const notifyPageChanged =");
+const notifyEnd = source.indexOf("const cancelPreviewHighlights =", notifyStart);
+assert.ok(notifyStart >= 0 && notifyEnd > notifyStart);
+const staleContext = {
+  pageKey: windowMock.location.href,
+  chrome: { runtime: { id: "test", sendMessage() { throw Error("Extension context invalidated."); } } },
+};
+assert.doesNotThrow(() => vm.runInNewContext(
+  source.slice(notifyStart, notifyEnd) + "\nnotifyPageChanged()", staleContext
+), "a synchronous invalidation error must not escape a best-effort notification");
+let invalidCalls = 0;
+staleContext.chrome.runtime = {
+  sendMessage() { invalidCalls++; throw Error("Extension context invalidated."); },
+};
+vm.runInNewContext(source.slice(notifyStart, notifyEnd) + "\nnotifyPageChanged()", { ...staleContext });
+assert.equal(invalidCalls, 0, "a detached script must not call Chrome messaging");
+console.log("SPA navigation passed: route changes notify the sidebar and stale callbacks stop after reload.");

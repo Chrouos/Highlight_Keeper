@@ -34,9 +34,14 @@
   const connector=item=>{
     if(item.side==='bottom'||item.side==='inline')return null;
     if(item.side==='overlay'){
-      const sourceY=(item.rect.top+item.rect.bottom)/2,noteY=Math.max(item.y+12,Math.min(item.y+item.height-12,sourceY));
       const right=item.x+item.width/2>=(item.rect.left+item.rect.right)/2;
-      const sourceX=right?item.rect.right:item.rect.left,noteX=right?item.x:item.x+item.width;
+      const edge=right?'right':'left';
+      const direction=right?1:-1;
+      const source=item.fragments?.reduce((nearest,fragment)=>
+        direction*(fragment[edge]-nearest[edge])>0?fragment:nearest, item.fragments[0]
+      )||item.rect;
+      const sourceY=(source.top+source.bottom)/2,noteY=Math.max(item.y+12,Math.min(item.y+item.height-12,sourceY));
+      const sourceX=source[edge],noteX=right?item.x:item.x+item.width;
       const middle=(sourceX+noteX)/2;
       return{sourceX,noteX,path:`M${noteX} ${noteY} C${middle} ${noteY} ${middle} ${sourceY} ${sourceX} ${sourceY}`};
     }
