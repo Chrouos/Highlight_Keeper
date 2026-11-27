@@ -100,31 +100,6 @@
     node.append(quote,text);root.append(node);
     const height=Math.ceil(node.getBoundingClientRect().height);node.remove();return height;
   };
-  // A geometric margin may contain the site's own TOC, widgets or text.
-  const pageAreaIsClear = item => {
-    const box={left:item.x,top:item.y,right:item.x+item.width,bottom:item.y+item.height};
-    const intersects=r=>r.right>box.left-8&&r.left<box.right+8&&r.bottom>box.top-8&&r.top<box.bottom+8;
-    const own=element=>element.closest?.('#hk-reading-margin,#hk-reading-desk,[data-hk-ui]');
-    const shown=element=>{const style=getComputedStyle(element);return style.display!=='none'&&style.visibility!=='hidden'&&Number(style.opacity)!==0;};
-    for(const element of document.querySelectorAll('aside,nav,[role="navigation"],[role="complementary"],[data-toc],#toc,.toc,header,footer,.hk-note-tooltip,.hk-highlight-menu')){
-      if(!own(element)&&shown(element)&&[...element.getClientRects()].some(intersects))return false;
-    }
-    // Sampling a few points misses short labels between those points, including
-    // GitHub's sidebar headings. Check actual text and media rectangles instead.
-    for(const element of document.querySelectorAll('img,svg,video,canvas,iframe,input,textarea,select,button')){
-      if(!own(element)&&shown(element)&&[...element.getClientRects()].some(intersects))return false;
-    }
-    const walker=document.createTreeWalker(document.body||document.documentElement,NodeFilter.SHOW_TEXT);
-    const range=document.createRange();
-    while(walker.nextNode()){
-      const text=walker.currentNode,element=text.parentElement;
-      if(!text.textContent.trim()||!element||own(element))continue;
-      if(![...element.getClientRects()].some(intersects)||!shown(element))continue;
-      range.selectNodeContents(text);
-      if([...range.getClientRects()].some(intersects))return false;
-    }
-    return true;
-  };
   const render=()=>{
     if(document.hidden||!preferencesReady)return;
     root.style.colorScheme=bridge.pageTheme?.()||'light dark';
@@ -135,8 +110,7 @@
     const byId=new Map(anchors.map(item=>[item.id,item]));
     let candidates=items.filter(item=>byId.has(item.id)).map(item=>({...item,...byId.get(item.id),source}));
     candidates=candidates.map(item=>item.rect.bottom>16&&item.rect.top<innerHeight-16?{...item,height:measure(item,preferences.fontSize||14)}:item);
-    const layout=preferences.mode==="hover"?[]:HkReadingMargin.overlayLayout(candidates,{width:innerWidth,height:innerHeight,pinnedIds:state.pinnedIds,obstacles:state.obstacles,isAreaClear:pageAreaIsClear,reservedBottom:Math.max(100,(state.dockHeight||0)+28)});
-    bridge.inlineAnchor?.(null);
+    const layout=preferences.mode==="hover"?[]:HkReadingMargin.overlayLayout(candidates,{width:innerWidth,height:innerHeight,pinnedIds:state.pinnedIds,obstacles:state.obstacles,reservedBottom:Math.max(100,(state.dockHeight||0)+28)});
     const active=new Set(layout.map(item=>item.id));
     for(const [id,record]of notes)if(!active.has(id)){
       if(layout.length){clearTimeout(record.timer);record.node.remove();notes.delete(id);}else leave(id,record);
@@ -166,7 +140,7 @@
   };
   const reload=async()=>{
     const seq=++version,source=bridge.key();
-    if(source!==key){manualPositions.clear();collapsedIds.clear();bridge.inlineAnchor?.(null);for(const record of notes.values()){clearTimeout(record.timer);record.node.remove();}notes.clear();svg.replaceChildren();items=[];key=source;}
+    if(source!==key){manualPositions.clear();collapsedIds.clear();for(const record of notes.values()){clearTimeout(record.timer);record.node.remove();}notes.clear();svg.replaceChildren();items=[];key=source;}
     try{const entries=await bridge.highlights(source);if(seq!==version||source!==bridge.key())return;items=(Array.isArray(entries)?entries:[]).filter(item=>typeof item.note==='string'&&item.note.trim());queue();}catch(_error){}
   };
   globalThis.HkPageAnnotations={

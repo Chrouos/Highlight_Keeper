@@ -383,9 +383,10 @@ const ensureFloatingButton = () => {
   hlBtn.title = t("toolbar.highlightTitle");
   hlBtn.textContent = "HL";
 
-  if (chrome?.runtime?.id && typeof chrome.runtime.getURL === "function") {
+  const runtime = globalThis.chrome?.runtime;
+  if (runtime?.id && typeof runtime.getURL === "function") {
     try {
-      const iconSrc = chrome.runtime.getURL("Icon/32.png");
+      const iconSrc = runtime.getURL("Icon/32.png");
       if (iconSrc) {
         const img = new Image();
         img.decoding = "async";
@@ -1884,7 +1885,7 @@ const restorePreviewUndo = async (undo) => {
 // 側欄不一定收得到 storage 事件（內容沒變時），明確通知它重讀。
 const notifyPageChanged = () => {
   try {
-    const runtime = chrome.runtime;
+    const runtime = globalThis.chrome?.runtime;
     if (!runtime?.id) return;
     runtime.sendMessage({ type: "HK_PAGE_CHANGED", pageKey }).catch(() => {});
   } catch (error) {
@@ -3960,10 +3961,15 @@ const ensureHighlightPanel = () => {
   openGuideBtn.type = "button";
   openGuideBtn.className = "hk-tool-open-guide";
   openGuideBtn.textContent = t("panel.openGuide");
-  openGuideBtn.addEventListener("click", () => {
-    chrome.runtime.sendMessage({ type: "OPEN_SIDE_PANEL" }).catch((error) =>
-      setAiPanelStatus(error?.message || t("sidebar.settingsError"), true)
-    );
+  openGuideBtn.addEventListener("click", async () => {
+    try {
+      const runtime = globalThis.chrome?.runtime;
+      if (!runtime?.id) throw new Error(t("sidebar.settingsError"));
+      const result = await runtime.sendMessage({ type: "OPEN_SIDE_PANEL" });
+      if (!result?.success) throw new Error(result?.error || t("sidebar.settingsError"));
+    } catch (error) {
+      setAiPanelStatus(error?.message || t("sidebar.settingsError"), true);
+    }
   });
 
   toolCard.appendChild(openGuideBtn);
@@ -5895,7 +5901,7 @@ const showHkToast = (message, { isError = false, duration = 4000 } = {}) => {
 };
 
 const isQuotaError = (error) => {
-  const msg = (error?.message || chrome.runtime?.lastError?.message || "").toLowerCase();
+  const msg = (error?.message || globalThis.chrome?.runtime?.lastError?.message || "").toLowerCase();
   return msg.includes("quota") || msg.includes("exceeded");
 };
 
@@ -6178,7 +6184,7 @@ let restoreTimer = 0;
 let restoreRunning = false;
 let restoreQueued = false;
 const attemptRestoreHighlights = async (attempt = 0) => {
-  if (!chrome.runtime?.id) return;
+  if (!globalThis.chrome?.runtime?.id) return;
   if (restoreRunning) {
     restoreQueued = true;
     return;
@@ -6188,7 +6194,7 @@ const attemptRestoreHighlights = async (attempt = 0) => {
   try {
     await runRestoreAttempt(attempt);
   } catch (error) {
-    if (chrome.runtime?.id) throw error;
+    if (globalThis.chrome?.runtime?.id) throw error;
   } finally {
     restoreRunning = false;
     if (restoreQueued) {
@@ -6703,7 +6709,7 @@ const onUrlChanged = (next) => {
 };
 
 const synchronizeCurrentLocation = () => {
-  if (!chrome.runtime?.id) return;
+  if (!globalThis.chrome?.runtime?.id) return;
   const current = normalizePageKey(window.location.href);
   if (current === observedLocation) return;
   observedLocation = current;
@@ -6711,7 +6717,7 @@ const synchronizeCurrentLocation = () => {
 };
 
 const handleLocationChange = () => {
-  if (!chrome.runtime?.id) return;
+  if (!globalThis.chrome?.runtime?.id) return;
   let next;
   try {
     next = normalizePageKey(window.location.href);
@@ -6723,7 +6729,7 @@ const handleLocationChange = () => {
   if (urlChangeTimer) window.clearTimeout(urlChangeTimer);
   urlChangeTimer = window.setTimeout(() => {
     urlChangeTimer = null;
-    if (!chrome.runtime?.id) return;
+    if (!globalThis.chrome?.runtime?.id) return;
     let settled;
     try {
       settled = normalizePageKey(window.location.href);
@@ -6763,7 +6769,7 @@ if (!window.__hkUrlWatcherInstalled) {
   window.addEventListener(LOCATION_CHANGE_EVENT, handleLocationChange);
   // Content scripts run in an isolated world and cannot observe every page-side history call.
   const poll = window.setInterval(() => {
-    if (!chrome.runtime?.id) {
+    if (!globalThis.chrome?.runtime?.id) {
       window.clearInterval(poll);
       return;
     }
@@ -7483,44 +7489,7 @@ const handleBulkImportChange = (event) => {
 
 
 // Shared only within this extension's isolated content-script world.
-let inlineThoughtSlot=null,inlineThoughtBlock=null;
-const reserveInlineThought = (id,height) => {
-  if(!id){inlineThoughtSlot?.remove();inlineThoughtSlot=null;inlineThoughtBlock=null;return null;}
-  const mark=[...document.querySelectorAll(`[${HIGHLIGHT_ATTR}="${CSS.escape(id)}"]`)]
-    .map(element=>({element,rect:typeof getHighlightVisualRect==="function"?getHighlightVisualRect(element):element.getBoundingClientRect()}))
-    .filter(item=>item.rect&&item.rect.bottom>16&&item.rect.top<innerHeight-16)
-    .sort((a,b)=>Math.abs(a.rect.top-innerHeight*.44)-Math.abs(b.rect.top-innerHeight*.44))[0]?.element;
-  if(!mark){inlineThoughtSlot?.remove();inlineThoughtSlot=null;inlineThoughtBlock=null;return null;}
-  const block=mark.closest("p,li,blockquote,pre,h1,h2,h3,h4,td")||mark.parentElement;
-  if(!block)return null;
-  if(!inlineThoughtSlot?.isConnected||inlineThoughtSlot.dataset.highlightId!==id||inlineThoughtBlock!==block){
-    inlineThoughtSlot?.remove();
-    inlineThoughtSlot=document.createElement("div");
-    inlineThoughtBlock=block;
-    inlineThoughtSlot.className="hk-inline-thought-slot";
-    inlineThoughtSlot.setAttribute("data-hk-ui","true");
-    inlineThoughtSlot.setAttribute("aria-hidden","true");
-    inlineThoughtSlot.dataset.highlightId=id;
-    inlineThoughtSlot.style.cssText="all:initial;display:block;box-sizing:border-box;width:auto;min-width:0;clear:both;pointer-events:none;grid-column:1 / -1;";
-    if(["LI","TD"].includes(block.tagName)){
-      // Numbered summaries often use flex/grid: append inside the text column,
-      // never beside the counter and copy as an extra narrow layout column.
-      let copy=mark;
-      while(copy.parentElement&&copy.parentElement!==block)copy=copy.parentElement;
-      if(copy!==mark&&!copy.matches?.(".hk-highlight"))copy.append(inlineThoughtSlot);
-      else block.after(inlineThoughtSlot);
-      if(inlineThoughtSlot.getBoundingClientRect().width<Math.min(240,innerWidth-32))block.after(inlineThoughtSlot);
-    }else block.after(inlineThoughtSlot);
-  }
-  if(Number.isFinite(height)||!inlineThoughtSlot.style.height){
-    const reserved=Math.max(48,Number.isFinite(height)?height:0)+16;
-    if(inlineThoughtSlot.style.height!==reserved+"px")inlineThoughtSlot.style.height=reserved+"px";
-  }
-  const rect=inlineThoughtSlot.getBoundingClientRect();
-  return{left:rect.left+12,top:rect.top+8,width:Math.max(120,rect.width-24)};
-};
 globalThis.HkDeskBridge = {
-  inlineAnchor:(id,height)=>reserveInlineThought(id,height),
   key: () => { synchronizeCurrentLocation(); return pageKey; },
   highlights: (key) => getStoredHighlights(key),
   extract: () => applyHighlight(currentColor || DEFAULT_COLOR),

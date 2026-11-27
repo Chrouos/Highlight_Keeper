@@ -570,6 +570,7 @@ const loadActiveTab = async () => {
       sendToTab(tab.id, { type: "BUILD_READING_GUIDE_PROMPT" }).catch(() => null),
     ]);
     if (token !== state.loadToken) return;
+    const promptIsCurrent = promptInfo?.success && promptInfo.pageKey === state.pageKey;
     state.readingDesk = stored.hkReadingDesks?.[state.pageKey] || {cards:[]};
     const generated = stored[GENERATED_NOTES_KEY]?.[state.pageKey] || {};
     const personal = stored[PERSONAL_NOTES_KEY]?.[state.pageKey] || {};
@@ -583,10 +584,10 @@ const loadActiveTab = async () => {
       state.noteText = personal.text || "";
       els.personalNote.value = state.noteText;
     }
-    state.provider = promptInfo?.provider || "chatgpt";
-    state.configured = Boolean(promptInfo?.configured);
-    state.prompt = promptInfo?.prompt || "";
-    setStatus(promptInfo?.success ? "" : t("sidebar.extractError"), !promptInfo?.success);
+    state.provider = (promptIsCurrent && promptInfo.provider) || "chatgpt";
+    state.configured = Boolean(promptIsCurrent && promptInfo.configured);
+    state.prompt = (promptIsCurrent && promptInfo.prompt) || "";
+    setStatus(promptIsCurrent ? "" : t("sidebar.extractError"), !promptIsCurrent);
     // 換文章時才決定收合：已整理過的把位子留給閱讀，沒整理過就直接看到 AI 步驟。
     // 同一篇文章因標註變動重新載入時，不動使用者正在操作的區塊。
     if (previousPageKey !== state.pageKey) els.aiControls.open = !hasGuide();
@@ -701,11 +702,16 @@ const generateGuide = async () => {
 
 // 按下當下才重組 Prompt，新加的標註與目前選取的文字才會算進去。
 const copyPromptToClipboard = async () => {
-  const info = await sendToTab(state.tabId, { type: "BUILD_READING_GUIDE_PROMPT" }).catch(() => null);
+  const { tabId, pageKey } = state;
+  const isCurrent = () => state.tabId === tabId && state.pageKey === pageKey;
+  if (!pageKey) throw new Error(t("sidebar.promptCopyError"));
+  const info = await sendToTab(tabId, { type: "BUILD_READING_GUIDE_PROMPT" }).catch(() => null);
+  if (!isCurrent() || (info?.success && info.pageKey !== pageKey)) throw new Error(t("desk.wrongPage"));
   if (info?.success && info.prompt) state.prompt = info.prompt;
-  if (!state.pageKey || !state.prompt) throw new Error(t("sidebar.promptCopyError"));
+  if (!state.prompt) throw new Error(t("sidebar.promptCopyError"));
   await navigator.clipboard.writeText(state.prompt);
-  await chrome.storage.session.set({ hkReadingGuideSourceTabId: state.tabId });
+  if (!isCurrent()) throw new Error(t("desk.wrongPage"));
+  await chrome.storage.session.set({ hkReadingGuideSourceTabId: tabId });
 };
 
 /* ── 刪除這篇文章的筆記 ─────────────────────────────── */

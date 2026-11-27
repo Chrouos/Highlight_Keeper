@@ -63,7 +63,7 @@ node scripts/check.mjs
 node scripts/check.mjs --browser
 ```
 
-第一個命令執行語法、Node 回歸、資源／翻譯／權限一致性和 diff 檢查。第二個額外使用本機 Chrome 執行工作桌、旁註、段落內註解、側邊欄與排版 fixtures；找不到瀏覽器時可設定 `CHROME_BIN`。
+第一個命令執行語法、Node 回歸、資源／翻譯／權限一致性和 diff 檢查。第二個額外使用本機 Chrome 驗證工作桌、浮動註解、側邊欄、收藏總覽與劃線選單。找不到瀏覽器時可設定 `CHROME_BIN`。
 
 瀏覽器 fixtures 使用真實 DOM/CSS 與模擬 extension API。實際擴充功能、網站相容性與 GitHub 連線仍需實機驗收。
 
@@ -72,7 +72,7 @@ node scripts/check.mjs --browser
 | `manifest.json`、`background.js` | 權限、載入、快捷鍵、共用寫入佇列與同步排程 |
 | `contentScript.js`、`contentStyles.css` | 原文劃線、來源定位、編輯、Prompt 與回覆套用 |
 | `reading-desk*.js` | 工作桌畫面、卡片模型與持久化 |
-| `reading-annotations.js`、`reading-margin-layout.js` | 自動註解、留白偵測與段落旁定位 |
+| `reading-annotations.js`、`reading-margin-layout.js` | 浮動註解的排列與原文連線 |
 | `sidepanel.*`、`sidebar-*.js` | 側邊欄、收藏與設定 |
 | `manager.*`、`tag-organizer.js` | 收藏總覽、標籤與匯入匯出 |
 | `auto-sync.js`、`share-link.js`、`parsers.js` | 同步、GitHub API、分享與資料解析 |

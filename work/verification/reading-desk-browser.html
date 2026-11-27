@@ -4,7 +4,8 @@
 let deskRoot;const runtimeErrors=[];window.addEventListener("error",e=>runtimeErrors.push(e.message));const originalAttach=Element.prototype.attachShadow;Element.prototype.attachShadow=function(options){const result=originalAttach.call(this,options);if(this.id==='hk-reading-desk')deskRoot=result;return result;};
 const all={};const listeners=[];let runtimeListener;let currentPage='https://example.com/a';let failNext=false;let focusCount=0;let promptCopies=0;let openedAI=0,appliedReplies=0;let settingsRequests=[];let saveDelay=0,readDelay=0,failNoteNext=false,saveQuoteDelay=0;
 const storedHighlights={ 'https://example.com/a':[{id:'one',text:'First quote',note:'Original note',color:'#fff5b8',url:'https://example.com/a'}], 'https://example.com/b':[] };
-const storage={get:async()=>structuredClone(all),set:async updates=>{if(failNext){failNext=false;throw new Error('Disk full');}if(saveDelay)await new Promise(r=>setTimeout(r,saveDelay));Object.assign(all,structuredClone(updates));listeners.forEach(cb=>cb({hkReadingDesks:{}},'local'));}};
+let replyWithInitialPreferences;
+const storage={get:async key=>key==='hkReadingPreferences'?new Promise(resolve=>{replyWithInitialPreferences=resolve;}):structuredClone(all),set:async updates=>{if(failNext){failNext=false;throw new Error('Disk full');}if(saveDelay)await new Promise(r=>setTimeout(r,saveDelay));Object.assign(all,structuredClone(updates));listeners.forEach(cb=>cb({hkReadingDesks:{}},'local'));}};
 const store=HkReadingDeskStore.createStore(storage);
 window.chrome={storage:{local:storage,onChanged:{addListener:cb=>listeners.push(cb)}},runtime:{onMessage:{addListener:cb=>runtimeListener=cb},sendMessage:async m=>{if(m.type==='HK_DESK_PATCH'){try{return{success:true,desk:await store.patch(m.pageKey,m.action)}}catch(e){return{success:false,error:e.message}}}return{success:true}}}};
 window.HkI18n={t:k=>k.split('.').pop()};
@@ -13,6 +14,10 @@ window.HkDeskBridge={restoreDeleted:async(source,undo)=>{await store.restoreDele
 (async()=>{
  const output=document.getElementById('results');let checks=0;const assert=(condition,message)=>{if(!condition)throw new Error(message);checks++};const wait=ms=>new Promise(r=>setTimeout(r,ms));
  await HkReadingDeskUI.open();assert(!!deskRoot,'shadow root created');assert(!document.getElementById('hk-reading-desk').shadowRoot,'closed shadow root');
+ listeners.forEach(cb=>cb({hkReadingPreferences:{newValue:{fontSize:17}}},'local'));
+ replyWithInitialPreferences({hkReadingPreferences:{fontSize:14}});
+ await wait(10);assert(HkReadingDeskUI.preferences().fontSize===17,'initial preference read cannot overwrite a newer storage event');
+ listeners.forEach(cb=>cb({hkReadingPreferences:{newValue:{fontSize:14}}},'local'));
  HkReadingDeskUI.onHighlight(storedHighlights[currentPage][0]);await wait(40);assert(deskRoot.querySelectorAll('.card').length===0,'ordinary highlighting does not create desk cards');
  const promptButton=[...deskRoot.querySelectorAll('.dock button')].find(b=>b.textContent.includes('copyPrompt'));assert(!!promptButton,'desk exposes direct copy prompt action');promptButton.click();await wait(10);assert(promptCopies===1,'prompt copies without opening sidebar');
  assert(!!deskRoot.querySelector('.ai-panel:not([hidden])'),'copy prompt exposes next steps in the desk');
@@ -103,6 +108,21 @@ window.HkDeskBridge={restoreDeleted:async(source,undo)=>{await store.restoreDele
  assert(!all.hkReadingDesks[currentPage].cards.some(c=>c.id===freeId),'free note deletion persists');
  deskRoot.querySelector('.undo-bar button').click();await wait(100);assert(all.hkReadingDesks[currentPage].cards.some(c=>c.id===freeId),'undo restores deleted free note');
  assert(runtimeErrors.length===0,'settings and undo run without browser errors');
+ HkDeskBridge.sidebar=async()=>({success:false,error:'Settings unavailable'});
+ [...settings.querySelectorAll('button')].find(b=>b.textContent==='advancedSettings').click();
+ await wait(20);assert(deskRoot.querySelector('.save').textContent.includes('Settings unavailable'),'settings panel reports rejected background responses');
+ const organize=[...deskRoot.querySelectorAll('.dock button')].find(b=>b.textContent.includes('organize'));
+ const originalSend=chrome.runtime.sendMessage;
+ chrome.runtime.sendMessage=()=>{throw new Error('Extension context invalidated.');};
+ organize.click();await wait(20);chrome.runtime.sendMessage=originalSend;
+ assert(deskRoot.querySelector('.save').textContent.includes('Extension context invalidated.'),'organize reports a synchronous messaging failure');
+ assert(runtimeErrors.length===0,'stale desk actions do not throw browser errors');
+ let finishCopy;
+ HkDeskBridge.copyPrompt=()=>new Promise(resolve=>{finishCopy=resolve;});
+ promptButton.click();
+ currentPage='https://example.com/b';HkReadingDeskUI.navigate();await wait(20);
+ finishCopy();await wait(20);
+ assert(deskRoot.querySelector('.ai-panel').hidden,'finishing an old prompt cannot open the AI flow on a new article');
  output.textContent='PASS '+checks+' browser integration checks';
 })().catch(error=>{document.getElementById('results').textContent='FAIL '+error.stack;});
 </script></body></html>

@@ -100,3 +100,30 @@ test('delete confirmation does not carry over to a different article',async()=>{
  await subject();context.state.pageKey=B;context.state.tabId=2;await subject();
  assert.equal(sent,0,'a different article needs its own confirmation');
 });
+
+test('a delayed sidebar prompt cannot replace the new article prompt or reach the clipboard', async () => {
+  const gate = deferred();
+  const state = {pageKey:A, tabId:1, prompt:'cached A'};
+  const copied = [], bound = [];
+  const context = {state, t:key=>key, sendToTab:()=>gate.promise,
+    navigator:{clipboard:{writeText:async text=>copied.push(text)}},
+    chrome:{storage:{session:{set:async item=>bound.push(item)}}}};
+  const subject = run(extract(sidebar, 'const copyPromptToClipboard =', '/* ── 刪除這篇文章'), context, 'copyPromptToClipboard');
+  const pending = subject();
+  Object.assign(state, {pageKey:B, tabId:2, prompt:'cached B'});
+  gate.resolve({success:true, prompt:'new A'});
+  await assert.rejects(pending);
+  assert.equal(state.prompt, 'cached B');
+  assert.deepEqual(copied, []);
+  assert.deepEqual(bound, []);
+});
+
+test('sidebar rejects a prompt from a new article before the tab update arrives', async () => {
+  const state = {pageKey:A, tabId:1, prompt:'cached A'};
+  const context = {state, t:key=>key,
+    sendToTab:async()=>({success:true, pageKey:B, prompt:'new B'}),
+    navigator:{clipboard:{writeText:async()=>assert.fail('unexpected clipboard write')}}};
+  const subject = run(extract(sidebar, 'const copyPromptToClipboard =', '/* ── 刪除這篇文章'), context, 'copyPromptToClipboard');
+  await assert.rejects(subject(), {message:'desk.wrongPage'});
+  assert.equal(state.prompt, 'cached A');
+});

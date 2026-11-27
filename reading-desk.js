@@ -59,6 +59,23 @@
   const action = (name,text,label,callback) => {const node=button('',label||text,callback);labelButton(node,name,text);return node;};
   const announce = text => {if(status)status.textContent=text;};
   const fail = error => announce(`${tr('saveFailed')} ${error?.message || ''}`);
+  const openAdvancedSettings = async () => {
+    try {
+      const result = await bridge.sidebar(true);
+      if (!result?.success) throw new Error(result?.error || tr('saveFailed'));
+    } catch (error) {
+      fail(error);
+    }
+  };
+  const openManager = async () => {
+    flush();
+    try {
+      const result = await chrome.runtime.sendMessage({type:'HK_OPEN_MANAGER'});
+      if (!result?.success) throw new Error(result?.error || tr('saveFailed'));
+    } catch (error) {
+      fail(error);
+    }
+  };
   const draftId = (source, id) => `${source}\n${id}`;
   const patch = (source, action) => {
     const id = draftId(source, action.card?.id || action.id);
@@ -125,9 +142,9 @@
     };
     dock.append(action('plus',tr('newNote'),null,()=>addNote()),action('excerpts',tr('materials'),null,()=>toggleTray()));
     const aiMenu=menu(tr('aiTools'));
-    aiMenu.append(action('reading',tr('copyPrompt'),null,async()=>{try{await bridge.copyPrompt();showAIFlow(true);announce(tr('promptCopied'));}catch(error){announce(tr('promptCopyError'));}}),action('back',tr('pasteReply'),null,()=>showAIFlow(false)));
+    aiMenu.append(action('reading',tr('copyPrompt'),null,copyPrompt),action('back',tr('pasteReply'),null,()=>showAIFlow(false)));
     const moreMenu=menu(tr('moreTools'));
-    moreMenu.append(action('reading',tr('settings'),null,()=>showSettings()),action('reading',tr('advancedShortcut'),null,()=>bridge.sidebar(true).then(result=>{if(result?.success===false)throw new Error(result.error||tr('saveFailed'));}).catch(fail)),collapseButton,action('library',tr('organize'),null,()=>{flush();chrome.runtime.sendMessage({type:'HK_OPEN_MANAGER'}).catch(fail);}));
+    moreMenu.append(action('reading',tr('settings'),null,()=>showSettings()),action('reading',tr('advancedShortcut'),null,openAdvancedSettings),collapseButton,action('library',tr('organize'),null,openManager));
     const closeMenus=()=>{for(const details of dock.querySelectorAll('details'))details.open=false;};
     dock.addEventListener('keydown',event=>{
       if(event.key!=='Escape')return;
@@ -142,8 +159,8 @@
     settingsPanel=el('section','tray settings-panel');settingsPanel.hidden=true;settingsPanel.setAttribute('aria-label',tr('settings'));
     undoBar=el('div','undo-bar');undoBar.hidden=true;undoBar.setAttribute('role','status');
     root.append(tray,aiPanel,settingsPanel,undoBar,dock);
-    chrome.storage.local.get('hkReadingPreferences').then(stored=>applyPreferences(stored.hkReadingPreferences)).catch(fail);
-shadow.append(root);document.documentElement.append(host);
+    shadow.append(root);document.documentElement.append(host);
+    loadPreferences();
     // Do not let site shortcuts or selection handlers consume desk typing or dragging.
     for(const type of ['keydown','keyup','keypress','mousedown','mouseup','click','dblclick','pointerdown','pointerup'])root.addEventListener(type,e=>e.stopPropagation());
     window.addEventListener('resize',()=>{if(visible)positionCards();});
@@ -154,6 +171,14 @@ shadow.append(root);document.documentElement.append(host);
     shadow.querySelector('.desk').style.setProperty('--reader-font',preferences.fontSize+'px');
     shadow.querySelector('.desk').style.setProperty('--reader-width',preferences.width+'px');
     if(visible)reflowCards();notifyMargin();
+  };
+  const loadPreferences = async () => {
+    try {
+      const stored = await chrome.storage.local.get('hkReadingPreferences');
+      if (!preferencesLoaded) applyPreferences(stored.hkReadingPreferences);
+    } catch (error) {
+      if (!preferencesLoaded) fail(error);
+    }
   };
   const showSettings=()=>{
     tray.hidden=true;aiPanel.hidden=true;settingsPanel.hidden=false;settingsPanel.replaceChildren();
@@ -167,7 +192,7 @@ shadow.append(root);document.documentElement.append(host);
       input.addEventListener('input',()=>{caption.textContent=tr(label)+' · '+input.value+'px';applyPreferences({...preferences,[name]:Number(input.value)});});
       input.addEventListener('change',savePreference);field.append(caption,input);settingsPanel.append(field);
     }
-    settingsPanel.append(button(tr('advancedSettings'),null,()=>bridge.sidebar(true).catch(fail)));
+    settingsPanel.append(button(tr('advancedSettings'),null,openAdvancedSettings));
     notifyMargin();
   };
   const offerUndo=(source,restore)=>{
@@ -178,6 +203,17 @@ shadow.append(root);document.documentElement.append(host);
       catch(error){fail(error);}finally{undo.disabled=false;}
     });
     const dismiss=button('×',tr('close'),()=>{undoAction=null;undoBar.hidden=true;});undoBar.append(undo,dismiss);undoBar.hidden=false;
+  };
+  const copyPrompt = async () => {
+    const source = bridge.key();
+    try {
+      await bridge.copyPrompt();
+      if (!visible || source !== bridge.key() || source !== key) return;
+      showAIFlow(true);
+      announce(tr('promptCopied'));
+    } catch (error) {
+      if (visible && source === bridge.key() && source === key) announce(tr('promptCopyError'));
+    }
   };
   const showAIFlow = copied => {
     tray.hidden=true;settingsPanel.hidden=true;aiPanel.hidden=false;

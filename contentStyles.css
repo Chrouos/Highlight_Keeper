@@ -588,10 +588,6 @@
 
 .hk-panel-close { font-size: calc(20px * var(--hk-panel-font-scale, 1)); }
 
-.hk-panel-font-controls {
-  display: none; /* moved into settings drawer */
-}
-
 .hk-panel-iconbtn[aria-expanded="true"] {
   color: var(--hk-accent);
   background: var(--hk-accent-lit);
@@ -632,21 +628,10 @@
   letter-spacing: 0.02em;
 }
 
-.hk-panel-tab-btn .hk-tab-count {
-  margin-left: 4px;
-  font-family: var(--hk-mono);
-  font-size: calc(10px * var(--hk-panel-font-scale, 1));
-  font-weight: 500;
-  color: var(--hk-ink-faint);
-  letter-spacing: 0;
-}
-
 .hk-panel-tab-btn.is-active {
   color: var(--hk-ink);
   border-bottom-color: var(--hk-accent);
 }
-
-.hk-panel-tab-btn.is-active .hk-tab-count { color: var(--hk-accent); }
 
 .hk-panel-tab-btn:hover:not(.is-active) {
   color: var(--hk-ink-soft);
@@ -1277,12 +1262,6 @@
   display: none; /* color shown via left bar */
 }
 
-.hk-panel-note {
-  color: var(--hk-accent);
-  font-style: italic;
-  font-family: var(--hk-serif);
-}
-
 .hk-panel-time {
   margin-left: auto;
   font-family: var(--hk-mono);
@@ -1484,35 +1463,6 @@
   font-weight: 500;
 }
 
-/* ── List header — count and scope hint ──────────────── */
-.hk-panel-list-header {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  margin-bottom: -4px;
-}
-
-.hk-panel-list-count {
-  font-family: var(--hk-mono);
-  font-size: calc(10px * var(--hk-panel-font-scale, 1));
-  color: var(--hk-ink-faint);
-  letter-spacing: 0;
-}
-
-.hk-panel-list-clear {
-  appearance: none;
-  border: none;
-  background: transparent;
-  color: var(--hk-ink-faint);
-  font-family: var(--hk-sans);
-  font-size: calc(11px * var(--hk-panel-font-scale, 1));
-  cursor: pointer;
-  padding: 0;
-  transition: color 0.15s;
-}
-
-.hk-panel-list-clear:hover { color: var(--hk-danger); }
-
 /* ── Preview highlight ────────────────────────────────── */
 .hk-highlight.hk-highlight-preview {
   opacity: 0.5 !important;
@@ -1694,15 +1644,6 @@
   margin: 0;
 }
 
-.hk-panel-ai-chatgpt-paste-label {
-  margin-top: 8px;
-}
-
-.hk-panel-ai-chatgpt-apply-row {
-  display: flex;
-  gap: 6px;
-}
-
 /* ── Note tooltip ─────────────────────────────────────── */
 .hk-note-tooltip {
   display: none;
@@ -1853,27 +1794,6 @@
 @keyframes hk-guided-pulse {
   0%, 100% { outline-color: #f59e0b; }
   50%       { outline-color: #fcd34d; }
-}
-
-/* ── Guided reading trigger button ────────────────────── */
-.hk-panel-guided-reading-btn {
-  display: block;
-  width: 100%;
-  margin-top: 12px;
-  padding: 9px 0;
-  border-radius: 10px;
-  border: 1.5px solid #d97706;
-  background: rgba(217, 119, 6, 0.06);
-  color: #b45309;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease;
-}
-
-.hk-panel-guided-reading-btn:hover {
-  background: rgba(217, 119, 6, 0.13);
-  border-color: #b45309;
 }
 
 /* ══════════════════════════════════════════════════════
@@ -2051,15 +1971,6 @@
   font-weight: 600;
   background: transparent;
 }
-
-.hk-page-panel .hk-tab-count {
-  margin-left: 4px;
-  color: var(--hkn-faint);
-  font-variant-numeric: tabular-nums;
-  font-weight: 400;
-}
-
-.hk-page-panel .hk-panel-tab-btn.is-active .hk-tab-count { color: var(--hkn-soft); }
 
 .hk-page-panel .hk-panel-tab-content { padding: 12px 14px 14px; gap: 10px; }
 
@@ -2675,7 +2586,7 @@
 
 /* 2. 小標統一：11px / 600 / 0.06em，不再有 0.12em 的寬字距 */
 .hk-page-panel :where(.hk-panel-page-tags-header, .hk-panel-ai-block-title,
-  .hk-panel-list-header, .hk-panel-drawer-section-title, .hk-menu-header, .hk-menu-label) {
+  .hk-panel-drawer-section-title, .hk-menu-header, .hk-menu-label) {
   font-size: calc(11px * var(--hk-panel-font-scale, 1));
   font-weight: 600;
   letter-spacing: 0.06em;
@@ -2695,8 +2606,7 @@
 .hk-page-panel .hk-panel-drawer { border-radius: 10px; }
 
 .hk-page-panel :where(.hk-panel-ai-cat-name, .hk-panel-ai-cat-color,
-  .hk-panel-import-label, .hk-panel-clear-page-btn,
-  .hk-panel-guided-reading-btn, .hk-panel-list-clear) {
+  .hk-panel-import-label, .hk-panel-clear-page-btn) {
   border-radius: 6px;
 }
 

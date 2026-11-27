@@ -402,13 +402,6 @@ body {
   color: #fff;
 }
 
-.hk-manager-filter-more {
-  background: transparent;
-  color: var(--hk-faint);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
 /* ── 選取列 ─────────────────────────────────────────── */
 .hk-manager-selection-bar {
   display: flex;
@@ -1118,7 +1111,7 @@ body {
 .hk-manager-backup { scroll-margin-top: 20px; }
 @media(max-width:640px) {
   .hk-manager-header { flex-wrap: wrap; }
-  .hk-manager-header-right { justify-content: flex-start; }
+  .hk-manager-header-right { max-width: 100%; justify-content: flex-start; }
 }
 
 /* Sidebar owns the disclosure and surface; embedded content is immediately usable. */

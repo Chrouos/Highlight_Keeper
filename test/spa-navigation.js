@@ -64,6 +64,18 @@ assert.equal(notified.length, 3, "a queued route update is skipped after extensi
 interval[0]();
 assert.deepEqual(stoppedIntervals, [1], "the stale content script stops polling");
 
+context.chrome.runtime.id = "test";
+windowMock.location.href = "https://ai.kitmori.com/zh/article/detached";
+interval[0]();
+assert.equal(timeouts.length, 1, "a route update is queued while the extension is available");
+delete context.chrome;
+assert.doesNotThrow(() => vm.runInContext("synchronizeCurrentLocation()", context));
+assert.doesNotThrow(() => vm.runInContext("handleLocationChange()", context));
+assert.doesNotThrow(() => timeouts.shift()());
+assert.doesNotThrow(() => interval[0]());
+assert.equal(notified.length, 3, "detached callbacks do not apply a route update");
+assert.deepEqual(stoppedIntervals, [1, 1], "polling also stops when the Chrome global disappears");
+
 const notifyStart = source.indexOf("const notifyPageChanged =");
 const notifyEnd = source.indexOf("const cancelPreviewHighlights =", notifyStart);
 assert.ok(notifyStart >= 0 && notifyEnd > notifyStart);
@@ -80,4 +92,27 @@ staleContext.chrome.runtime = {
 };
 vm.runInNewContext(source.slice(notifyStart, notifyEnd) + "\nnotifyPageChanged()", { ...staleContext });
 assert.equal(invalidCalls, 0, "a detached script must not call Chrome messaging");
-console.log("SPA navigation passed: route changes notify the sidebar and stale callbacks stop after reload.");
+delete staleContext.chrome;
+assert.doesNotThrow(() => vm.runInNewContext(
+  source.slice(notifyStart, notifyEnd) + "\nnotifyPageChanged()", { ...staleContext }
+), "a late notification safely skips messaging when Chrome is absent");
+
+const quotaStart = source.indexOf("const isQuotaError =");
+const quotaEnd = source.indexOf("const setStoredHighlights =", quotaStart);
+const quotaCheck = source.slice(quotaStart, quotaEnd) + "\nisQuotaError({})";
+assert.equal(vm.runInNewContext(quotaCheck), false, "a storage error without a message remains classifiable after reload");
+assert.equal(vm.runInNewContext(quotaCheck, { chrome: { runtime: { lastError: { message: "Quota exceeded" } } } }), true);
+
+const panelClick = source.match(/openGuideBtn\.addEventListener\("click", ([\s\S]*?)\n  \}\);/)?.[1];
+assert.ok(panelClick);
+const runPanelClick = (context) => vm.runInNewContext(`(${panelClick}\n  })()`, context);
+(async () => {
+  const feedback = [];
+  const context = { t: key => key, setAiPanelStatus: (message, isError) => feedback.push([message, isError]) };
+  await runPanelClick(context);
+  assert.deepEqual(feedback, [["sidebar.settingsError", true]], "a detached panel reports the failure");
+  context.chrome = { runtime: { id: "test", sendMessage: async () => ({ success: false, error: "Panel unavailable" }) } };
+  await runPanelClick(context);
+  assert.deepEqual(feedback.at(-1), ["Panel unavailable", true], "a failed background response is shown");
+  console.log("SPA navigation passed: route changes notify the sidebar and stale callbacks stop after reload.");
+})().catch(error => { console.error(error); process.exitCode = 1; });
