@@ -5,6 +5,10 @@
   const bridge = globalThis.HkDeskBridge;
   const tr = (key, params) => globalThis.HkI18n?.t(`desk.${key}`, params) || key;
   let host, shadow, canvas, dock, tray, status, collapseButton, aiPanel, settingsPanel, undoBar;
+  let contextButton,context='',contextOpen=true,contextRevision=0;
+  const contextId='article-context';
+  const contextLabel=globalThis.HkI18n?.t('sidebar.tab.context')||'Context';
+  const generatedNotesKey='hkGeneratedNotes';
   let preferencesLoaded=false;
   let preferences={mode:"auto",fontSize:14,width:320},undoAction=null;
   const aiDrafts = new Map();
@@ -13,6 +17,7 @@
   let loadCount = 0;
   let mutationVersion = 0;
   let pending = 0, highlightQueue = Promise.resolve(), refreshTimer;
+  let refreshPending = false;
   const timers = new Map(), failed = new Map();
   const drafts = new Map();
   const style = `
@@ -31,6 +36,8 @@
     .tray{position:fixed;bottom:85px;right:16px;width:320px;max-width:calc(100vw - 32px);max-height:65vh;overflow:auto;overscroll-behavior:contain;pointer-events:auto;background:var(--bg);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 40px #0002;padding:15px}.tray h2{font-size:14px;font-weight:500;line-height:1.5;margin:0 0 9px}.tray p{color:var(--sub);font-size:12px;margin:8px 0}.tray input{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:7px;background:var(--soft);color:var(--ink);margin-bottom:8px}.tray-item{display:block;text-align:left;width:100%;border:0;border-bottom:1px solid var(--line);background:transparent;color:var(--ink);padding:11px 2px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}.tray-item:hover{color:var(--blue);background:var(--blue-soft)}.tray-item.is-pinned{color:var(--blue)}.card.is-located{border-color:var(--blue);box-shadow:0 0 0 1px var(--blue-soft),0 4px 18px #00000010}.tray small{color:var(--sub)}
     .ai-panel{width:380px}.ai-heading{display:flex;align-items:center;justify-content:space-between;gap:10px}.ai-heading h2{margin:0}.ai-panel button{border:1px solid var(--line);border-radius:6px;padding:7px 10px;white-space:nowrap;background:var(--soft);color:var(--ink);font-size:12px}.ai-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.ai-reply-label{display:grid;gap:6px;font-size:12px;color:var(--sub)}.ai-panel textarea{border:1px solid var(--line);border-radius:7px;min-height:115px;font-size:13px;padding:10px;margin:0 0 10px}.ai-panel .ai-apply{background:var(--blue);color:var(--bg);border-color:var(--blue)}.ai-panel button:disabled{opacity:.5;cursor:default}.ai-result{white-space:pre-wrap;font-size:13px;line-height:1.7}.ai-feedback:empty,.ai-result:empty{display:none}.ai-panel .ai-panel-close{border:0;background:transparent;padding:5px}
 
+    .context-card{width:var(--reader-width,320px)}.context-text{padding:12px 15px;max-height:min(60vh,580px);overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:var(--reader-font,14px);line-height:1.65}
+    .collapsed .context-text,.layout-collapsed .context-text{display:none}
     .tray-note-heading{font-size:12px;font-weight:500;color:var(--sub);margin:18px 0 4px}.tray-delete{display:flex;align-items:center;justify-content:center;flex:0 0 26px;height:28px;margin:9px 0;padding:5px;border:0;background:transparent;color:var(--sub);cursor:pointer;border-radius:4px}.tray-delete:hover{color:light-dark(#b44848,#efabab);background:var(--soft)}.tray-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:9px}.tray-heading h2{margin:0}.tray-clear{display:block;margin:0;padding:4px 0;white-space:nowrap;border:0;background:transparent;color:light-dark(#a44a4a,#e8a6a6);font:inherit;font-size:12px;cursor:pointer}.tray-delete:disabled,.tray-clear:disabled{opacity:.45;cursor:default}.tray-row{display:flex;align-items:flex-start;gap:8px;border-bottom:1px solid var(--line)}.tray-row .tray-source{flex:1;min-width:0;border:0;padding:12px 2px}.tray-row .tray-pin{display:flex;align-items:center;justify-content:center;flex:0 0 28px;height:28px;margin:9px 0;padding:5px;background:transparent;border:0;border-radius:5px;color:var(--sub);cursor:pointer}.tray-row .tray-pin:hover,.tray-row .tray-pin.is-pinned{background:var(--blue-soft);color:var(--blue)}
     .quote-card{width:var(--reader-width,320px);--source-ink:light-dark(var(--source-ink-light,var(--ink)),var(--source-ink-dark,var(--ink)));max-width:calc(100vw - 16px);background:var(--bg);border:1px solid var(--line);border-left:3px solid var(--source-ink);border-radius:7px;box-shadow:0 4px 16px #0000000a}.quote-card .head{padding:8px 10px;border-bottom:1px solid var(--line);font-size:11px}.quote-card .head .handle{min-width:0;color:var(--sub)}.quote-card .body{display:none}.quote-card .note-preview{border:0;padding:13px 15px;font-family:var(--read-font,-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang TC",sans-serif);font-size:var(--reader-font,14px);font-weight:400;line-height:1.75;letter-spacing:normal;color:var(--source-ink);white-space:pre-line;word-break:normal;line-break:strict;max-height:min(300px,42vh)}.quote-card .source{padding:4px}.quote-card .edit-thought{margin:0 11px 9px;color:var(--sub)}.quote-card textarea{margin:8px;width:calc(100% - 16px);border:1px dashed var(--line);border-radius:5px;background:var(--bg)}.layout-collapsed .body,.layout-collapsed textarea,.layout-collapsed .note-preview,.layout-collapsed .edit-thought{display:none}
     .dock-menu{position:relative}.dock-menu summary{list-style:none;cursor:pointer;color:var(--sub);font-size:12px;padding:7px 9px;border-radius:7px;white-space:nowrap}.dock-menu summary::-webkit-details-marker{display:none}.dock-menu summary::after{content:'⌄';margin-left:7px;color:var(--sub)}.dock-menu[open] summary,.dock-menu summary:hover{background:var(--soft);color:var(--blue)}.dock-menu-actions{position:absolute;bottom:calc(100% + 12px);left:0;min-width:170px;padding:5px;background:var(--bg);border:1px solid var(--line);border-radius:9px;box-shadow:0 8px 28px #0002}.dock-menu-actions button{width:100%;text-align:left}.dock .save{border-left:1px solid var(--line);margin-left:5px;max-width:160px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -86,11 +93,25 @@
     if (source === key) desk = M.patch(desk, action);
     return save(id, {source, action, ticket});
   };
+  const currentCard = (source, card) => (source===key && desk.cards.find(item=>item.id===card.id)) || card;
+  const updateCard = (source, card, changes) => patch(source,{type:'upsert',card:{...currentCard(source,card),...changes}});
   const save = async (id, operation) => {
     if (drafts.get(id)?.ticket !== operation.ticket) return;
     pending++; announce(tr('saving'));
     try {
       const result = await chrome.runtime.sendMessage({type:'HK_DESK_PATCH',pageKey:operation.source,action:operation.action});
+      if(result?.code==='missing-source'){
+        if(drafts.get(id)?.ticket===operation.ticket){
+          drafts.delete(id);failed.delete(id);
+          if(visible&&operation.source===key&&key===bridge.key()){
+            const card=operation.action.card;
+            desk=M.patch(desk,{type:'remove',id:card.id});
+            highlights=highlights.filter(entry=>entry.id!==card.highlightId);
+            render();
+          }
+        }
+        return;
+      }
       if (!result?.success) throw new Error(result?.error || tr('saveFailed'));
       if (drafts.get(id)?.ticket === operation.ticket) {drafts.delete(id);failed.delete(id);}
       if (!failed.size) announce(tr('saved'));
@@ -103,6 +124,7 @@
     else if(pending)announce(tr('saving'));
     else if(timers.size)announce(tr('unsaved'));
     else if(!drafts.size)announce(tr('saved'));
+    refreshWhenIdle();
   };
   const schedule = (id, fn) => {mutationVersion++;const previous=timers.get(id);if(previous)clearTimeout(previous.timer);timers.set(id,{fn,timer:setTimeout(()=>{timers.delete(id);fn();},350)});announce(tr('unsaved'));};
   const flush = () => {for(const value of timers.values()){clearTimeout(value.timer);value.fn();}timers.clear();};
@@ -141,6 +163,7 @@
       return actions;
     };
     dock.append(action('plus',tr('newNote'),null,()=>addNote()),action('excerpts',tr('materials'),null,()=>toggleTray()));
+    contextButton=action('reading',contextLabel,null,()=>{contextOpen=!contextOpen;renderContext();});dock.append(contextButton);
     const aiMenu=menu(tr('aiTools'));
     aiMenu.append(action('reading',tr('copyPrompt'),null,copyPrompt),action('back',tr('pasteReply'),null,()=>showAIFlow(false)));
     const moreMenu=menu(tr('moreTools'));
@@ -158,8 +181,11 @@
     aiPanel=el('section','tray ai-panel');aiPanel.setAttribute('aria-label',tr('aiFlowTitle'));aiPanel.hidden=true;
     settingsPanel=el('section','tray settings-panel');settingsPanel.hidden=true;settingsPanel.setAttribute('aria-label',tr('settings'));
     undoBar=el('div','undo-bar');undoBar.hidden=true;undoBar.setAttribute('role','status');
+    contextButton.setAttribute('aria-controls',contextId);
+    contextButton.hidden=true;
     root.append(tray,aiPanel,settingsPanel,undoBar,dock);
     shadow.append(root);document.documentElement.append(host);
+    shadow.addEventListener('focusout',()=>queueMicrotask(refreshWhenIdle));
     loadPreferences();
     // Do not let site shortcuts or selection handlers consume desk typing or dragging.
     for(const type of ['keydown','keyup','keypress','mousedown','mouseup','click','dblclick','pointerdown','pointerup'])root.addEventListener(type,e=>e.stopPropagation());
@@ -245,7 +271,9 @@
         feedback.textContent=tr(result.previewing?'replyPreview':'replyApplied');
         resultText.textContent=result.context||'';
         if(field.value.trim()===text){field.value='';aiDrafts.delete(source);}
-        highlights=await bridge.highlights(source);if(!tray.hidden)renderTray();
+        const refreshed=await bridge.highlights(source);
+        if(!visible||source!==key||source!==bridge.key())return;
+        highlights=refreshed;if(!tray.hidden)renderTray();
       }catch(error){feedback.textContent=error.message||tr('replyError');}
       finally{aiApplying=false;apply.disabled=false;const currentApply=aiPanel.querySelector(".ai-apply");if(currentApply)currentApply.disabled=false;}
     });
@@ -253,23 +281,44 @@
     if(!copied)field.focus();
     notifyMargin();
   };
-  const notifyMargin = () => window.dispatchEvent(new Event("hk-reading-desk-change"));
+  const canRefresh = () => visible && !loadCount && !pending && !timers.size && !dragging &&
+    ![...drafts.values()].some(draft=>draft.source===key) && shadow.activeElement?.tagName!=='TEXTAREA' && tray.hidden;
+  const refreshWhenIdle = () => {
+    if(!refreshPending||refreshTimer||!canRefresh())return;
+    refreshTimer=setTimeout(()=>{
+      refreshTimer=undefined;
+      if(refreshPending&&canRefresh())load();
+    },250);
+  };
+  const notifyMargin = () => {window.dispatchEvent(new Event("hk-reading-desk-change"));refreshWhenIdle();};
   const position = (node,card) => {
     const p=M.clamp(card.x,card.y,node.offsetWidth||280,node.offsetHeight||180,innerWidth,innerHeight);
     p.y=Math.min(p.y,Math.max(8,innerHeight-225));
     node.style.left=p.x+'px';node.style.top=p.y+'px';
     node.style.maxHeight=Math.max(140,innerHeight-p.y-85)+'px';
   };
+  const activeCards = () => {
+    const cards=desk.cards.filter(card=>card.type!=='context');
+    if(context&&contextOpen)cards.push(desk.cards.find(card=>card.type==='context')||{
+      id:contextId,type:'context',x:Math.max(8,innerWidth-preferences.width-16),y:16,collapsed:false,
+    });
+    return cards;
+  };
   const reflowCards = (priority, persist=false) => {
-    const nodes=[...canvas.children].filter(node=>{if(desk.cards.some(card=>card.id===node.dataset.cardId))return true;node.remove();return false;});
+    const cards=activeCards();
+    const nodes=[...canvas.children].filter(node=>{if(cards.some(card=>card.id===node.dataset.cardId))return true;node.remove();return false;});
     for(const node of nodes){node.hidden=false;node.classList.remove('layout-collapsed');node.style.maxHeight='';}
-    const items=nodes.map(node=>{const card=desk.cards.find(card=>card.id===node.dataset.cardId);return{id:card.id,x:priority===card.id?(parseFloat(node.style.left)||card.x):card.x,y:priority===card.id?(parseFloat(node.style.top)||card.y):card.y,width:node.offsetWidth||320,height:node.offsetHeight||160};});
+    const items=nodes.map(node=>{
+      const card=cards.find(card=>card.id===node.dataset.cardId);
+      const x=parseFloat(node.style.left),y=parseFloat(node.style.top);
+      return {id:card.id,x:priority===card.id&&Number.isFinite(x)?x:card.x,y:priority===card.id&&Number.isFinite(y)?y:card.y,width:node.offsetWidth||320,height:node.offsetHeight||160};
+    });
     if(priority)items.sort((a,b)=>Number(b.id===priority)-Number(a.id===priority));
     for(const rect of M.arrange(items,innerWidth,innerHeight)){
       const node=nodes.find(node=>node.dataset.cardId===rect.id);
       node.hidden=Boolean(rect.hidden);node.classList.toggle('layout-collapsed',rect.compact);
       node.style.left=rect.x+'px';node.style.top=rect.y+'px';node.style.maxHeight=rect.height+'px';
-      const toggle=node.querySelector('.collapse-card');const card=desk.cards.find(card=>card.id===rect.id);
+      const toggle=node.querySelector('.collapse-card');const card=cards.find(card=>card.id===rect.id);
       if(toggle){const minimized=rect.compact||card.collapsed;toggle.textContent=minimized?'+':'−';toggle.setAttribute('aria-expanded',String(!minimized));}
       if(persist&&!rect.hidden&&(card.x!==rect.x||card.y!==rect.y))patch(key,{type:'upsert',card:{...card,x:rect.x,y:rect.y}});
     }
@@ -278,23 +327,30 @@
   const positionCards = () => reflowCards();
   const updateCollapseControl = () => {
     if (!collapseButton) return;
-    const allCollapsed = desk.cards.length > 0 && desk.cards.every(card => card.collapsed);
+    const cards=activeCards();
+    const allCollapsed = cards.length > 0 && cards.every(card => card.collapsed);
     labelButton(collapseButton,allCollapsed?'plus':'minus',tr(allCollapsed?'expand':'collapse'));
     collapseButton.setAttribute('aria-label',tr(allCollapsed?'expand':'collapse'));
     collapseButton.title = tr(allCollapsed ? 'expandHint' : 'collapseHint');
-    collapseButton.disabled = !desk.cards.length;
+    collapseButton.disabled = !cards.length;
   };
   const geometry = index => ({x:index%2 ? Math.max(8,innerWidth-300) : 16,y:70+Math.floor(index/2)*65});
   const createCard = card => {
-    const source=key; const node=el('section',`card ${card.type==='quote'?'quote-card':'note'}${card.collapsed?' collapsed':''}`);node.dataset.cardId=card.id;node.style.zIndex=++z;
-    const header=el('header','head');const label=card.type==='note'?tr('freeNote'):(highlights.find(item=>item.id===card.highlightId)?.text || card.text || tr('excerpt')); node.setAttribute('aria-label',label);
+    const source=key; const node=el('section',`card ${card.type==='quote'?'quote-card':card.type==='context'?'context-card':'note'}${card.collapsed?' collapsed':''}`);node.dataset.cardId=card.id;node.style.zIndex=++z;
+    const header=el('header','head');const label=card.type==='context'?contextLabel:card.type==='note'?tr('freeNote'):(highlights.find(item=>item.id===card.highlightId)?.text || card.text || tr('excerpt')); node.setAttribute('aria-label',label);
     const handle=el('span','handle',label);handle.title=label;header.append(icon('grip'),handle);header.setAttribute('tabindex','0');header.setAttribute('aria-label',tr('moveHint'));
-    const collapse=button(card.collapsed?'+':'−',tr(card.collapsed?'expandExcerpt':'collapseExcerpt'),()=>{const wasAuto=node.classList.contains('layout-collapsed');card.collapsed=wasAuto?false:!card.collapsed;node.classList.toggle('collapsed',card.collapsed);collapse.textContent=card.collapsed?'+':'−';collapse.title=tr(card.collapsed?'expandExcerpt':'collapseExcerpt');collapse.setAttribute('aria-label',collapse.title);collapse.setAttribute('aria-expanded',String(!card.collapsed));patch(source,{type:'upsert',card:{...card}});updateCollapseControl();reflowCards(card.id);});
+    const collapse=button(card.collapsed?'+':'−',tr(card.collapsed?'expandExcerpt':'collapseExcerpt'),()=>{
+      const collapsed=!node.classList.contains('layout-collapsed')&&!currentCard(source,card).collapsed;
+      node.classList.toggle('collapsed',collapsed);collapse.textContent=collapsed?'+':'−';
+      collapse.title=tr(collapsed?'expandExcerpt':'collapseExcerpt');collapse.setAttribute('aria-expanded',String(!collapsed));
+      updateCard(source,card,{collapsed});updateCollapseControl();reflowCards(card.id);
+    });
     collapse.className='collapse-card';
     collapse.setAttribute('aria-expanded',String(!card.collapsed));
-    const remove=action('close','',tr(card.type==='note'?'deleteNote':'unpin'),()=>{
+    const remove=action('close','',tr(card.type==='context'?'close':card.type==='note'?'deleteNote':'unpin'),()=>{
+      if(card.type==='context'){contextOpen=false;renderContext();contextButton.focus();return;}
       if(card.type==='note' && card.text.trim() && !window.confirm(tr('confirmDeleteNote')))return;
-      const snapshot={...card};flush();patch(source,{type:'remove',id:card.id});if(card.type==='note')offerUndo(source,()=>patch(source,{type:'upsert',card:snapshot}));node.remove();renderTray();updateCollapseControl();reflowCards();
+      flush();const snapshot={...currentCard(source,card)};patch(source,{type:'remove',id:card.id});if(card.type==='note')offerUndo(source,()=>patch(source,{type:'upsert',card:snapshot}));node.remove();renderTray();updateCollapseControl();reflowCards();
     });
     remove.className='icon-only';header.append(collapse,remove);node.append(header);
     let entry;
@@ -305,42 +361,64 @@
       const back=action('back','',tr('source'),()=>{if(!bridge.focus(source,card.highlightId))announce(tr('missingSource'));});back.className='source icon-only';header.insertBefore(back,collapse);
       body.append(quote);node.append(body);
     }
-    const input=el('textarea');input.setAttribute('aria-label',tr(card.type==='quote'?'quoteThought':'freeNote'));input.placeholder=tr('notePlaceholder');
-    const savedDraft=drafts.get(draftId(source,`highlight:${card.highlightId}`));
-    input.value=card.type==='quote'?(savedDraft?.note ?? entry?.note ?? ''):card.text;
-    let preview,edit;
-    if(card.type==='quote'){
-      preview=el('div','note-preview',input.value || tr('noThought'));preview.setAttribute('aria-label',tr('quoteThought'));
-      input.hidden=true;
-      edit=button(tr('editCardThought'),null,()=>{
-        if(!input.hidden){input.blur();return;}
-        preview.hidden=true;input.hidden=false;edit.textContent=tr('finishEditing');edit.title=tr('finishEditing');
-        input.scrollTop=0;input.focus({preventScroll:true});reflowCards(card.id);
+    if(card.type==='context'){
+      node.id=contextId;
+      node.append(el('div','context-text',context));
+    }else{
+      const input=el('textarea');input.setAttribute('aria-label',tr(card.type==='quote'?'quoteThought':'freeNote'));input.placeholder=tr('notePlaceholder');
+      const savedDraft=drafts.get(draftId(source,`highlight:${card.highlightId}`));
+      input.value=card.type==='quote'?(savedDraft?.note ?? entry?.note ?? ''):card.text;
+      let preview,edit;
+      if(card.type==='quote'){
+        preview=el('div','note-preview',input.value || tr('noThought'));preview.setAttribute('aria-label',tr('quoteThought'));
+        input.hidden=true;
+        edit=button(tr('editCardThought'),null,()=>{
+          if(!input.hidden){input.blur();return;}
+          preview.hidden=true;input.hidden=false;edit.textContent=tr('finishEditing');edit.title=tr('finishEditing');
+          input.scrollTop=0;input.focus({preventScroll:true});reflowCards(card.id);
+        });
+        edit.className='edit-thought';
+        edit.addEventListener('mousedown',event=>event.preventDefault());
+        node.append(preview);
+        input.addEventListener('blur',()=>{
+          preview.textContent=input.value || tr('noThought');preview.hidden=false;input.hidden=true;
+          edit.textContent=tr('editCardThought');edit.title=tr('editCardThought');reflowCards(card.id);
+        });
+      }
+      input.addEventListener('input',()=>{
+        const text=input.value;
+        if(preview)preview.textContent=text || tr('noThought');
+        if(card.type==='note'){card.text=text;schedule(draftId(source,card.id),()=>updateCard(source,card,{text}));}
+        else {if(entry)entry.note=text;schedule(draftId(source,card.id),()=>saveQuoteNote(source,card.highlightId,text));}
       });
-      edit.className='edit-thought';
-      edit.addEventListener('mousedown',event=>event.preventDefault());
-      node.append(preview);
-      input.addEventListener('blur',()=>{
-        preview.textContent=input.value || tr('noThought');preview.hidden=false;input.hidden=true;
-        edit.textContent=tr('editCardThought');edit.title=tr('editCardThought');reflowCards(card.id);
-      });
+      input.addEventListener('blur',flush);node.append(input);if(edit)node.append(edit);
     }
-    input.addEventListener('input',()=>{
-      const text=input.value;
-      if(preview)preview.textContent=text || tr('noThought');
-      if(card.type==='note'){card.text=text;schedule(draftId(source,card.id),()=>patch(source,{type:'upsert',card:{...card,text}}));}
-      else {if(entry)entry.note=text;schedule(draftId(source,card.id),()=>saveQuoteNote(source,card.highlightId,text));}
-    });
-    input.addEventListener('blur',flush);node.append(input);if(edit)node.append(edit);
     let drag=null;
-    header.addEventListener('pointerdown',e=>{if(e.target.closest('button')||e.button!==0)return;drag={x:e.clientX,y:e.clientY,left:parseFloat(node.style.left)||0,top:parseFloat(node.style.top)||0};dragging=true;node.style.zIndex=++z;header.setPointerCapture(e.pointerId);e.preventDefault();});
-    header.addEventListener('pointermove',e=>{if(!drag)return;const p=M.clamp(drag.left+e.clientX-drag.x,drag.top+e.clientY-drag.y,node.offsetWidth,node.offsetHeight,innerWidth,innerHeight);node.style.left=p.x+'px';node.style.top=p.y+'px';notifyMargin();});
-    const finish=()=>{if(!drag)return;drag=null;dragging=false;card.x=parseFloat(node.style.left)||0;card.y=parseFloat(node.style.top)||0;patch(source,{type:'upsert',card:{...card}});reflowCards(card.id,true);};
+    header.addEventListener('pointerdown',e=>{if(drag||e.target.closest('button')||e.button!==0)return;drag={pointerId:e.pointerId,x:e.clientX,y:e.clientY,left:parseFloat(node.style.left)||0,top:parseFloat(node.style.top)||0};dragging=true;node.style.zIndex=++z;header.setPointerCapture(e.pointerId);e.preventDefault();});
+    header.addEventListener('pointermove',e=>{if(drag?.pointerId!==e.pointerId)return;const p=M.clamp(drag.left+e.clientX-drag.x,drag.top+e.clientY-drag.y,node.offsetWidth,node.offsetHeight,innerWidth,innerHeight);node.style.left=p.x+'px';node.style.top=p.y+'px';notifyMargin();});
+    const finish=e=>{
+      if(drag?.pointerId!==e.pointerId)return;
+      const {left,top}=drag;drag=null;dragging=false;
+      if(e.type!=='pointerup'){
+        node.style.left=left+'px';node.style.top=top+'px';notifyMargin();return;
+      }
+      const x=parseFloat(node.style.left),y=parseFloat(node.style.top);
+      if(x!==left||y!==top){updateCard(source,card,{x,y});reflowCards(card.id,true);}
+      refreshWhenIdle();
+    };
     header.addEventListener('pointerup',finish);header.addEventListener('pointercancel',finish);header.addEventListener('lostpointercapture',finish);
-    header.addEventListener('keydown',e=>{if(e.target!==header||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))return;e.preventDefault();const step=e.shiftKey?30:10;card.x=(parseFloat(node.style.left)||card.x)+(e.key==='ArrowRight'?step:e.key==='ArrowLeft'?-step:0);card.y=(parseFloat(node.style.top)||card.y)+(e.key==='ArrowDown'?step:e.key==='ArrowUp'?-step:0);position(node,card);card.x=parseFloat(node.style.left);card.y=parseFloat(node.style.top);patch(source,{type:'upsert',card:{...card}});reflowCards(card.id,true);});
+    header.addEventListener('keydown',e=>{
+      if(e.target!==header||!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key))return;
+      e.preventDefault();const step=e.shiftKey?30:10;
+      const x=parseFloat(node.style.left)+(e.key==='ArrowRight'?step:e.key==='ArrowLeft'?-step:0);
+      const y=parseFloat(node.style.top)+(e.key==='ArrowDown'?step:e.key==='ArrowUp'?-step:0);
+      position(node,{x,y});
+      updateCard(source,card,{x:parseFloat(node.style.left),y:parseFloat(node.style.top)});
+      reflowCards(card.id,true);
+    });
     canvas.append(node);position(node,card);updateCollapseControl();reflowCards();return node;
   };
-  const render = () => {canvas.replaceChildren();desk.cards.forEach(createCard);renderTray();updateRetry();updateCollapseControl();notifyMargin();};
+  const render = () => {canvas.replaceChildren();activeCards().forEach(createCard);renderContext();renderTray();updateRetry();updateCollapseControl();notifyMargin();};
   const unpin = async id => {
     const source=key;
     const card=desk.cards.find(card=>card.type==='quote'&&card.highlightId===id);
@@ -360,10 +438,12 @@
       flush();await highlightQueue.catch(()=>{});
       const result=await bridge.deleteHighlights(source,ids);
       if(result.undo)offerUndo(source,()=>bridge.restoreDeleted(source,result.undo));
-      if(source!==bridge.key())return;
-      await load();tray.hidden=false;renderTray();notifyMargin();announce(tr('highlightsDeleted',{count:result.count}));
-    }catch(error){announce(error.message||tr('deleteHighlightError'));}
-    finally{deletingHighlights=false;if(source===key)renderTray();}
+      if(!visible||source!==key||source!==bridge.key())return;
+      await load();
+      if(!visible||source!==key||source!==bridge.key())return;
+      tray.hidden=false;renderTray();notifyMargin();announce(tr('highlightsDeleted',{count:result.count}));
+    }catch(error){if(visible&&source===key&&source===bridge.key())announce(error.message||tr('deleteHighlightError'));}
+    finally{deletingHighlights=false;if(visible&&!tray.hidden)renderTray();}
   };
   const renderTray = () => {
     const query=tray.querySelector('input')?.value || '';
@@ -403,64 +483,94 @@
     }
   };
   const toggleTray = () => {settingsPanel.hidden=true;aiPanel.hidden=true;tray.hidden=!tray.hidden;if(!tray.hidden){renderTray();tray.querySelector('input').focus();}notifyMargin();};
+  const renderContext = () => {
+    contextButton.hidden=!context;
+    const show=Boolean(context&&contextOpen);
+    contextButton.setAttribute('aria-expanded',String(show));
+    let card=canvas.querySelector('.context-card');
+    if(!show)card?.remove();
+    else if(!card)createCard(activeCards().find(item=>item.type==='context'));
+    else {
+      const body=card.querySelector('.context-text');
+      if(body.textContent!==context)body.textContent=context;
+    }
+    updateCollapseControl();reflowCards();
+  };
+  const setContext = (notes,source) => {
+    context=notes?.[source]?.context||notes?.[source]?.note||'';
+    renderContext();
+  };
   const load = async () => {
+    clearTimeout(refreshTimer);refreshTimer=undefined;refreshPending=false;
     flush();
     const token=++loadSeq; const version=mutationVersion; const source=bridge.key();
-    if (key !== source) {canvas.replaceChildren();desk=M.normalize();highlights=[];if(tray)tray.hidden=true;if(aiPanel)aiPanel.hidden=true;}
+    if (key !== source) {canvas.replaceChildren();desk=M.normalize();highlights=[];if(tray)tray.hidden=true;if(aiPanel)aiPanel.hidden=true;setContext(null,source);}
     key=source;shadow.querySelector('.desk').style.colorScheme=bridge.pageTheme?.()||'light dark';loadCount++;announce(tr('loading'));
+    const revision=contextRevision;
     try{
-      const [stored,items]=await Promise.all([chrome.storage.local.get(M.KEY),bridge.highlights(source)]);
+      const [stored,items]=await Promise.all([chrome.storage.local.get([M.KEY,generatedNotesKey]),bridge.highlights(source)]);
       if(token!==loadSeq||source!==bridge.key())return;
       if(version!==mutationVersion)return load();
       desk=M.normalize(stored[M.KEY]?.[source]);highlights=Array.isArray(items)?items:[];
+      if(revision===contextRevision){const note=stored[generatedNotesKey]?.[source];context=note?.context||note?.note||'';}
       for(const draft of drafts.values())if(draft.source===source&&draft.action)desk=M.patch(desk,draft.action);
       render();announce(failed.size?tr('saveFailed'):pending?tr('saving'):tr('saved'));
     }catch(error){if(token===loadSeq)fail(error);}
-    finally {loadCount--;}
+    finally {loadCount--;refreshWhenIdle();}
   };
-  const open = async () => {ensure();visible=true;host.hidden=false;await load();};
+  const open = async () => {ensure();contextOpen=true;visible=true;host.hidden=false;await load();};
   const close = () => {flush();for(const details of dock.querySelectorAll("details"))details.open=false;visible=false;if(host)host.hidden=true;tray.hidden=true;if(aiPanel)aiPanel.hidden=true;if(settingsPanel)settingsPanel.hidden=true;notifyMargin();};
-  const locateCard = id => {
+  const locateCard = (id, placement) => {
     const card=desk.cards.find(card=>card.id===id);
     if(!card)throw new Error(tr('missingCard'));
     flush();
-    if(card.collapsed)patch(key,{type:'upsert',card:{...card,collapsed:false}});
+    if(card.collapsed)updateCard(key,card,{collapsed:false});
     tray.hidden=true;
     if(card.collapsed)render();
-    reflowCards(id);
     const node=[...canvas.children].find(node=>node.dataset.cardId===id);
+    if(node&&placement){node.style.left=placement.x+'px';node.style.top=placement.y+'px';}
+    reflowCards(id,Boolean(placement));
     if(node){node.style.zIndex=++z;node.classList.add('is-located');const note=node.querySelector('textarea');if(note){note.blur();note.scrollTop=0;}const preview=node.querySelector('.note-preview');if(preview)preview.scrollTop=0;node.querySelector('.head').focus({preventScroll:true});setTimeout(()=>node.classList.remove('is-located'),1600);}
     announce(tr('cardLocated'));
   };
   const pin = async (id, placement) => {
-    if(!visible)await open();else if(key!==bridge.key())await load();
-    const source=key;const entry=(await bridge.highlights(source)).find(h=>h.id===id);
-    if(source!==key||source!==bridge.key())return;
-    if(!entry)throw new Error(tr('missingSource'));
+    const source=bridge.key();
+    if(!visible)await open();else if(key!==source)await load();
+    if(!visible||source!==key||source!==bridge.key())return;
     const existing=desk.cards.find(c=>c.type==='quote'&&c.highlightId===id);
     if(existing){locateCard(existing.id);return;}
-    highlights=highlights.filter(h=>h.id!==id).concat(entry);
-    const card={id:'quote:'+id,type:'quote',highlightId:id,text:entry.text||'',...(placement || geometry(desk.cards.length))};
-    const saved=patch(source,{type:'upsert',card});createCard(desk.cards.find(c=>c.id===card.id));renderTray();await saved;
+    pending++;announce(tr('saving'));
+    try{
+      const response=await chrome.runtime.sendMessage({type:'HK_DESK_PIN_HIGHLIGHT',pageKey:source,highlightId:id,position:placement||geometry(desk.cards.length)});
+      if(!visible||source!==key||source!==bridge.key())return;
+      if(!response?.success)throw new Error(response?.error||tr('saveFailed'));
+      if(!response.pin)throw new Error(tr('missingSource'));
+      const {entry,card}=response.pin;
+      highlights=highlights.filter(h=>h.id!==id).concat(entry);
+      if(desk.cards.some(item=>item.id===card.id)){locateCard(card.id);return;}
+      mutationVersion++;desk=M.patch(desk,{type:'upsert',card});createCard(card);renderTray();
+    }finally{pending--;updateRetry();}
   };
   const addNote = () => {
     const card={id:'note:'+crypto.randomUUID(),type:'note',text:'',...geometry(desk.cards.length)};
     patch(key,{type:'upsert',card});const node=createCard(desk.cards.find(c=>c.id===card.id));reflowCards(card.id);node.querySelector('textarea').focus();
   };
-  const collapseAll = () => {flush();const collapsed=desk.cards.some(c=>!c.collapsed);for(const card of [...desk.cards])patch(key,{type:'upsert',card:{...card,collapsed}});render();};
+  const collapseAll = () => {flush();const cards=activeCards();const collapsed=cards.some(c=>!c.collapsed);for(const card of cards)patch(key,{type:'upsert',card:{...card,collapsed}});render();};
   globalThis.HkReadingDeskUI={
     open,pin,
     preferences:()=>preferencesLoaded?({...preferences}):undefined,
     annotationState:()=>({
       pinnedIds:visible?desk.cards.filter(card=>card.type==='quote').map(card=>card.highlightId):[],
-      obstacles:visible?[...canvas.children,...[tray,aiPanel,settingsPanel].filter(panel=>panel&&!panel.hidden)].map(node=>{const r=node.getBoundingClientRect();return{left:r.left,right:r.right,top:r.top,bottom:r.bottom};}):[],
+      obstacles:visible?[...[...canvas.children].filter(node=>!node.hidden&&!node.classList.contains('context-card')),...[tray,aiPanel,settingsPanel].filter(panel=>panel&&!panel.hidden)].map(node=>{const r=node.getBoundingClientRect();return{left:r.left,right:r.right,top:r.top,bottom:r.bottom};}):[],
       dockHeight:visible?dock.offsetHeight:0,
+      dockRect:visible?dock.getBoundingClientRect():null,
+      contextRect:visible?canvas.querySelector('.context-card:not([hidden])')?.getBoundingClientRect():null,
     }),
-    locateExisting:id=>{
+    locateExisting:(id,placement)=>{
       if(!visible||key!==bridge.key())return false;
       const card=desk.cards.find(card=>card.type==='quote'&&card.highlightId===id);
       if(!card)return false;
-      locateCard(card.id);return true;
+      locateCard(card.id,placement);return true;
     },
     extract:async()=>{const source=bridge.key();const id=await bridge.extract();if(source===bridge.key()&&id)await pin(id);},
     onHighlight:entry=>{if(visible&&entry.url===key){highlights=highlights.filter(item=>item.id!==entry.id).concat(entry);if(!tray.hidden)renderTray();}},
@@ -481,12 +591,12 @@
     open().then(()=>respond({success:true})).catch(error=>respond({success:false,error:error.message}));return true;
   });
   chrome.storage.onChanged.addListener((changes,area)=>{
+    if(area==='local'&&visible&&changes[generatedNotesKey]&&key===bridge.key()){
+      contextRevision++;setContext(changes[generatedNotesKey].newValue,key);
+    }
     if(area==='local'&&changes.hkReadingPreferences&&host)applyPreferences(changes.hkReadingPreferences.newValue);
     if(area!=='local'||!visible||(!changes[key]&&!changes[M.KEY]))return;
-    clearTimeout(refreshTimer);refreshTimer=setTimeout(()=>{
-      if(loadCount||pending||timers.size||drafts.size||dragging||shadow.activeElement?.tagName==='TEXTAREA'||!tray.hidden)return;
-      load();
-    },250);
+    clearTimeout(refreshTimer);refreshTimer=undefined;refreshPending=true;refreshWhenIdle();
   });
   window.addEventListener('pagehide',flush);
 })();

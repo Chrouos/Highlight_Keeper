@@ -32,6 +32,8 @@ const windowMock = {
 const context = {
   chrome: { runtime: { id: "test" } }, window: windowMock, history: { pushState() {}, replaceState() {} }, Event: class {},
   pageKey: "https://ai.kitmori.com/zh/daily", highlightPanelState: {}, orphanHighlightCount: 0, orphanNotified: false,
+  previewData: [{ data: { url: "https://ai.kitmori.com/zh/daily" } }], previewUndo: { pageKey: "https://ai.kitmori.com/zh/daily" },
+  hidePreviewConfirmBar() {}, showPreviewConfirmBar() {},
   document: { querySelectorAll: () => [] }, HIGHLIGHT_CLASS: "hk-highlight", unwrapHighlightElement() {},
   updateOrphanNotice() {}, attemptRestoreHighlights() {}, refreshHighlightPanelIfVisible() {},
   notifyPageChanged: () => notified.push(context.pageKey), normalizePageKey: globalThis.HkUrlKey.normalizePageKey,
@@ -43,6 +45,8 @@ windowMock.location.href = "https://ai.kitmori.com/zh/article/gemini-4-carbon-is
 interval[0]();
 while (timeouts.length) timeouts.shift()();
 assert.equal(context.pageKey, windowMock.location.href, "article and daily list use different keys");
+assert.equal(context.previewData.length, 0, "navigation discards invisible pending marks from the previous article");
+assert.equal(context.previewUndo, null, "future previews cannot inherit undo history from the previous article");
 assert.deepEqual(notified, [windowMock.location.href], "the sidebar is informed of the new page");
 windowMock.location.href += "?utm_source=test";
 interval[0]();

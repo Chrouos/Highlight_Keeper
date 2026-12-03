@@ -44,4 +44,35 @@ state.searchTerm = '';
 assert.equal(context.filtered().length, 1);
 state.activeTags.clear();
 assert.equal(context.filtered().length, 3);
-console.log('Manager discovery tests passed');
+
+const checkRecentPageTags = async () => {
+  const tagged = 'https://tagged.test/';
+  const excerpt = 'https://excerpt.test/';
+  const visited = 'https://visited.test/';
+  const personal = 'https://personal.test/';
+  const storage = {
+    __hk_page_meta__: {
+      [tagged]: { title: 'Tagged article', tags: ['Research'], updatedAt: 200 },
+      [visited]: { title: 'Visit only', updatedAt: 600 },
+      [personal]: { title: 'Personal article', tags: ['Earlier'], updatedAt: 10 },
+    },
+    [excerpt]: [{ text: 'Excerpt', createdAt: 100 }],
+    hkPersonalNotes: { [personal]: { text: 'A note', updatedAt: 400 } },
+  };
+  const state = {};
+  const fetchAllPages = vm.runInNewContext(source.slice(
+    source.indexOf('const fetchAllPages ='), source.indexOf('const matchesSearch =')
+  ) + 'fetchAllPages', {
+    state,
+    chrome: { storage: { local: { get: async () => structuredClone(storage) } } },
+    PAGE_META_KEY: '__hk_page_meta__', GENERATED_NOTES_KEY: 'hkGeneratedNotes',
+    MINDMAP_KEY: 'hkMindmaps', PERSONAL_NOTES_KEY: 'hkPersonalNotes',
+    isValidPageKey: url => /^https?:/.test(url), getPageDisplayName: url => url,
+  });
+  await fetchAllPages();
+  assert.deepEqual(Array.from(state.pages, page => page.url), [personal, tagged, excerpt],
+    'manager recency includes tag edits, honors newer note edits, and excludes metadata-only visits');
+  console.log('Manager discovery tests passed');
+};
+
+checkRecentPageTags().catch(error => { console.error(error); process.exitCode = 1; });

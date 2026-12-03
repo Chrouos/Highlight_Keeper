@@ -11,8 +11,8 @@ const context = {
   pageKey: "https://example.com/article", CSS: { escape: (s) => s }, HIGHLIGHT_ATTR: "data-highlight-id",
   document: { querySelectorAll: () => [] }, unwrapHighlightElement() {}, t: (key) => key,
   findHighlightEntry: async (id) => id === entry.id ? entry : null,
-  updateHighlightEntry: async (_id, changes) => { writes++; Object.assign(entry, changes); },
-  deleteHighlightEntry: async () => { writes++; }, setAllMarksMetadata() {},
+  updateHighlightEntry: async (_id, changes) => { writes++; Object.assign(entry, changes); return true; },
+  deleteHighlightEntry: async () => { writes++; return true; }, setAllMarksMetadata() {},
 };
 vm.createContext(context);
 const handler = vm.runInContext(`(message, sendResponse) => { ${source.slice(start, end)} }`, context);

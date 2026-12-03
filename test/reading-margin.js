@@ -25,3 +25,78 @@ assert.ok(dense[0].y>=16&&dense.at(-1).y+dense.at(-1).height<=700,'the ordered g
 const crowded=overlayLayout(Array.from({length:10},(_,i)=>note(String(i),50+i*60)),{width:1200,height:800});
 assert.ok(crowded.length<10,'notes that cannot fit are deferred');
 assert.ok(crowded.every((item,i)=>i===0||crowded[i-1].rect.top<=item.rect.top),'visible subset remains in source order');
+
+const roomy = overlayLayout([note('middle',390),note('upper',20)],{width:1400,height:800});
+assert.equal(roomy[0].x, 778, 'notes start beside the article even when the viewport has extra room');
+assert.ok(roomy[0].width > 270, 'margin notes use a wider reading measure');
+assert.ok(roomy[0].opacity < roomy[1].opacity, 'notes further from the viewport center fade');
+assert.deepEqual(HkReadingMargin.gutter({left:100,right:950},1307,360,180),{x:968,width:323},'tooltip fits beside the article');
+assert.equal(HkReadingMargin.gutter({left:20,right:630},650,360,180),null,'tooltip is omitted if it would cover the article');
+const wide = {width:1600,height:800};
+const column = {left:430,right:1170};
+const leftQuote = {...note('left',200),column,rect:{left:430,right:650,top:200,bottom:224}};
+const rightQuote = {...note('right',350),column,rect:{left:950,right:1170,top:350,bottom:374}};
+const [leftCard,rightCard] = overlayLayout([leftQuote,rightQuote],wide);
+assert.ok(leftCard.x+leftCard.width<column.left,'a quote near the left edge uses the left gutter');
+assert.ok(rightCard.x>column.right,'a quote near the right edge uses the right gutter');
+const [fallback] = overlayLayout([{...leftQuote,column:{left:180,right:1170},rect:{...leftQuote.rect,left:180,right:400}}],wide);
+assert.ok(fallback.x>1170,'a narrow left gutter falls back to the right');
+
+const clustered = [0,10,20].map((offset,i)=>({...rightQuote,id:String(i),rect:{...rightQuote.rect,top:350+offset,bottom:374+offset}}));
+const split = overlayLayout(clustered,wide);
+assert.equal(split.length,3);
+assert.ok(split.some(item=>item.x+item.width<column.left),'nearby notes use the opposite gutter when their preferred gutter is crowded');
+assert.ok(split.some(item=>item.x>column.right));
+const rightLane=split.filter(item=>item.x>column.right);
+assert.ok(rightLane[1].y-rightLane[0].y-rightLane[0].height>=20,'cards in the same gutter have room between them');
+const contextRect={left:1180,right:1540,top:320,bottom:510};
+const [besideContext]=overlayLayout([rightQuote],{...wide,contextRect,previousLanes:new Map([['right','right']])});
+assert.equal(besideContext.lane,'left','a context panel in the previous gutter sends the card to the free side');
+const [aboveContext]=overlayLayout([{...rightQuote,column:{left:180,right:1170},rect:{...rightQuote.rect,top:580,bottom:604}}],{...wide,contextRect:{...contextRect,top:560,bottom:790}});
+assert.ok(aboveContext.y+aboveContext.height<=560,'when only one gutter fits, cards can pack above the context');
+
+const pair=scroll=>[390,405].map((top,i)=>({...rightQuote,id:`pair-${i}`,rect:{...rightQuote.rect,top:top-scroll,bottom:top+24-scroll}}));
+const beforeScroll=overlayLayout(pair(0),wide);
+const previousLanes=new Map(beforeScroll.map(({id,lane})=>[id,lane]));
+assert.deepEqual(beforeScroll.map(item=>item.lane),['right','left']);
+assert.deepEqual(overlayLayout(pair(20),{...wide,previousLanes}).map(item=>item.lane),['right','left'],'a small scroll preserves both visible lanes');
+
+const intersects=(a,b)=>a.x<b.x+b.width&&a.x+a.width>b.x&&a.y<b.y+b.height&&a.y+a.height>b.y;
+const leftArticle={...note('left article',250),column:{left:100,right:610},rect:{left:500,right:570,top:250,bottom:274}};
+const rightArticle={...note('right article',250),column:{left:900,right:1490},rect:{left:920,right:980,top:250,bottom:274}};
+const betweenArticles=overlayLayout([leftArticle,rightArticle],wide);
+assert.equal(betweenArticles.length,2);
+assert.equal(intersects(...betweenArticles),false,'different gutters cannot compete for the same physical space');
+const alreadyPlaced={...note('already placed',250),placement:{x:650,y:250,width:304}};
+const [automatic,manual]=overlayLayout([leftArticle,alreadyPlaced],wide);
+assert.deepEqual([manual.x,manual.y],[650,250],'an automatic card does not disturb a manual position');
+assert.equal(intersects(automatic,manual),false,'an automatic card avoids the space reserved for a placed card');
+
+const openPosition=HkReadingMargin.openPosition;
+const drop={x:200,y:100,width:100,height:80},panel={left:180,right:330,top:0,bottom:260};
+assert.deepEqual(openPosition(drop,{width:600,height:400,obstacles:[panel]}),{x:80,y:100},'a drop moves to the nearest available edge of a panel');
+assert.deepEqual(openPosition({...drop,x:400},{width:600,height:400,obstacles:[panel]}),{x:400,y:100},'a clear spot uses the requested coordinates');
+assert.equal(openPosition(drop,{width:600,height:400,obstacles:[{left:0,right:600,top:0,bottom:400}]}),undefined,'an entirely blocked viewport has no drop target');
+
+const moved={id:'moved',note:'Placed thought',height:100,placement:{x:120,y:680,width:275}};
+const [placed]=overlayLayout([moved],wide);
+assert.deepEqual([placed.x,placed.y,placed.width],[120,680,275],'a placed card uses its coordinates without a visible source');
+const original={x:1280,y:420,width:300,viewportWidth:1600,scrollX:40};
+const narrow=HkReadingMargin.viewportPlacement(original,{width:850,scrollX:40,scrollY:100});
+assert.deepEqual([narrow.x,narrow.y],[550,320],'a shrunken viewport keeps the placed card reachable');
+assert.equal(HkReadingMargin.viewportPlacement(original,{width:850,scrollX:190,scrollY:100}).x,400,'subsequent horizontal scrolling still moves the card with the page');
+assert.equal(HkReadingMargin.viewportPlacement(original,{width:850,scrollX:0,scrollY:100,maxScrollX:0}).x,550,'a responsive layout with less horizontal scroll still brings the card fully into view');
+assert.equal(HkReadingMargin.viewportPlacement(original,{width:1600,scrollX:40,scrollY:100}).x,1240,'expanding restores the original horizontal position');
+const lowCard={...original,y:650,height:105,viewportHeight:850};
+const shortViewport={width:1600,height:420,scrollX:40,scrollY:0,maxScrollY:0};
+assert.equal(HkReadingMargin.viewportPlacement(lowCard,shortViewport).y,315,'a note stays reachable on a short article after the viewport height decreases');
+assert.equal(HkReadingMargin.viewportPlacement(lowCard,{...shortViewport,maxScrollY:900}).y,650,'a long article keeps the placed position reachable by scrolling');
+assert.equal(HkReadingMargin.viewportPlacement(lowCard,{...shortViewport,height:850}).y,650,'the original note position returns after expanding the viewport');
+assert.equal(connector(placed),null);
+assert.deepEqual(overlayLayout([moved,rightQuote],{...wide,automatic:false}).map(item=>item.id),['moved'],'hover mode keeps manually placed notes');
+assert.deepEqual(overlayLayout([moved,rightQuote],{...wide,obstacles:[{left:100,right:420,top:590,bottom:780}]}).map(item=>item.id),['moved'],'open desk cards pause automatic layout without removing manually placed notes');
+assert.equal(overlayLayout([moved],{...wide,contextRect:{left:100,right:420,top:590,bottom:780}}).length,1,'context overlap does not remove placed notes');
+assert.equal(overlayLayout([{...moved,placement:{...moved.placement,y:-100}}],wide).length,0,'a placed card leaves the viewport without clamping to its edge');
+assert.equal(HkReadingMargin.formatNote('AI： 說明\n=>補充'),'AI:\n說明\n=> 補充');
+assert.equal(HkReadingMargin.formatNote('AI:\n說明\n=> 補充'),'AI:\n說明\n=> 補充');
+assert.equal(HkReadingMargin.formatNote('My note\n=> outline'),'My note\n=> outline');

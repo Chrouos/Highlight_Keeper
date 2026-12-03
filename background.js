@@ -48,9 +48,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   // 同步操作只接受擴充功能自己的頁面（筆記總覽），網頁上的內容腳本不能觸發。
   const fromExtensionPage = sender.url?.startsWith(chrome.runtime.getURL(""));
   if (fromExtensionPage && (message?.type === "HK_SYNC_NOW" || message?.type === "HK_SYNC_RESOLVE")) {
+    if (message.type === "HK_SYNC_RESOLVE" && (typeof message.target !== "string" || !message.target)) {
+      sendResponse({ status: "settings-changed" });
+      return true;
+    }
     const run = message.type === "HK_SYNC_NOW"
       ? HkAutoSync.runCycle({ manual: true })
-      : HkAutoSync.resolveConflicts(message.choices || {});
+      : HkAutoSync.resolveConflicts(message.choices || {}, message.target);
     run.then(sendResponse).catch((error) => sendResponse({ status: "error", errorMessage: error?.message }));
     return true;
   }
@@ -81,6 +85,22 @@ chrome.action.onClicked.addListener(openReadingDesk);
 chrome.sidePanel.setPanelBehavior({openPanelOnActionClick:false}).catch(()=>{});
 chrome.runtime.onMessage.addListener((message, sender, respond) => {
   if(message?.type==="HK_RESTORE_DELETED"&&sender.tab?.id){deskStore.restoreDeleted(message.pageKey,message.undo).then(()=>respond({success:true})).catch(error=>respond({success:false,error:error.message}));return true;}
+  if(message?.type==="HK_DESK_PIN_HIGHLIGHT"&&sender.tab?.id){
+    deskStore.pinHighlight(message.pageKey,message.highlightId,message.position).then(pin=>respond({success:true,pin})).catch(error=>respond({success:false,error:error.message}));
+    return true;
+  }
+  if(message?.type==="HK_MUTATE_PAGE_HIGHLIGHTS"&&sender.tab?.id){
+    deskStore.mutateHighlights(message.pageKey,message.action).then(changed=>respond({success:true,changed})).catch(error=>respond({success:false,error:error.message}));
+    return true;
+  }
+  if(message?.type==="HK_GUIDE_HIGHLIGHT_NOTES"&&sender.tab?.id){
+    deskStore.guideHighlightNotes(message.pageKey,message.edits,message.restore===true).then(edits=>respond({success:true,edits})).catch(error=>respond({success:false,error:error.message}));
+    return true;
+  }
+  if(message?.type==="HK_PATCH_PAGE_METADATA"&&sender.tab?.id){
+    deskStore.patchPageMetadata(message.pageKey,message.action).then(result=>respond({success:true,...result})).catch(error=>respond({success:false,error:error.message}));
+    return true;
+  }
   if (message?.type === "HK_DELETE_PAGE_HIGHLIGHTS" && sender.tab?.id) {
     deskStore.deleteHighlights(message.pageKey,message.ids).then(result=>respond({success:true,...result})).catch(error=>respond({success:false,error:error.message}));
     return true;
@@ -103,6 +123,6 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
     return true;
   }
   if (message?.type !== "HK_DESK_PATCH" || !sender.tab?.id) return;
-  deskStore.patch(message.pageKey, message.action).then(desk=>respond({success:true,desk})).catch(error=>respond({success:false,error:error.message}));
+  deskStore.patch(message.pageKey, message.action).then(desk=>respond({success:true,desk})).catch(error=>respond({success:false,error:error.message,code:error.code}));
   return true;
 });

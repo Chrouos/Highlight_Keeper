@@ -85,7 +85,12 @@ const DEFAULT_READING_GUIDE_PROMPT = `# 任務：製作閱讀導覽
 ## 各區塊要求
 
 ### 脈絡
-分成 3～5 個短段落，段落之間空一行，每段最多 2 句：問題從哪裡來、作者怎麼處理、證據支持什麼、限制或取捨在哪裡。自然串起前因、結果與轉折，不逐段翻述；全部約 200～400 個中文字，短文可以更短。
+寫成讀者可以在 Highlight 直接讀懂的獨立摘要。
+- 第一行用「核心觀點：」開頭（英文說明用「Core takeaway:」），一句話說清楚作者的主張與它為什麼重要。
+- 接著用 2～4 個有具體標題的編號小節，依文章的論證順序呈現。每節先講結論，再用一兩句解釋原因、證據或影響。簡短文章可以少分節。
+- 有多種模式或方案時，每種各用一行，寫清楚怎麼做、解決什麼。有對比時，先說差異，再說差異的實際影響。
+- 案例、數字與預測須交代依據，例如作者觀察、研究結果或作者推測。若有能幫助理解的額外推論，放在末段並標為「延伸解讀」（英文說明用「Interpretation」）。
+- 用短行、空行和編號排版。小節標題直接寫在獨立一行，脈絡內不使用 Markdown 標題、表格或程式碼區塊。整段含小節標題控制在 1,000 字元內。
 
 ### 名詞解釋
 只挑理解本文必要、且文章裡逐字出現的專有名詞，與重點段落分開計算。「名詞」欄照文章的寫法，不加翻譯或括號，中文意思寫進解釋。每個名詞分行寫：「解釋」一句白話說它是什麼；「例子」一句具體例子，沒有好例子就省略這行；「在本文」一句說它在這篇的作用，以及本文有沒有證實。每行不超過 40 個中文字。不可只改寫相鄰原句；一般背景知識須標明「補充」，不要捏造本文沒有的結果。
@@ -150,6 +155,7 @@ let highlightMenuStatusTimer = null;
 const HIGHLIGHT_NOTE_TOOLTIP_ID = "hk-note-tooltip";
 let highlightNoteTooltip = null;
 let tooltipHideTimer = null;
+let tooltipHighlight = null;
 const HIGHLIGHT_PANEL_ID = "hk-page-panel";
 const HIGHLIGHT_PANEL_POSITION_KEY = "hkPanelPosition";
 const HIGHLIGHT_PANEL_FONT_SCALE_KEY = "hkPanelFontScale";
@@ -997,11 +1003,13 @@ const buildReadingGuidePrompt = (pageData, palette, existingTags = []) => {
 來源文章：${pageData.url}
 
 ## 脈絡
-第一段：問題從哪裡來。
+核心觀點：一句話說明主張與重要性。
 
-第二段：作者怎麼處理。
+1. 以第一個論點命名
+先講結論，再解釋原因或舉例。
 
-第三段：證據與限制。
+2. 以第二個論點命名
+說明證據支持什麼，或差異帶來什麼影響。
 
 ## 名詞解釋
 - **名詞：** A/B test
@@ -1064,29 +1072,50 @@ const saveReadingGuideContext = async (context, provider, model, targetPageKey, 
     generatedAt: Date.now(),
     url: targetPageKey,
   };
-  await saveGeneratedNote(targetPageKey, payload);
+  const saved = await saveGeneratedNote(targetPageKey, payload);
   highlightPanelState.notesByPage = {
     ...highlightPanelState.notesByPage,
     [targetPageKey]: payload,
   };
+  return saved;
 };
 
 // 預覽中按取消要回到套用前的樣子，不只撤掉標記。
 let previewUndo = null;
+const confirmingPreviews = new Set();
+const applyingGuides = new Set();
 const capturePreviewUndo = async (targetPageKey) => {
-  const stored = await chrome.storage.local.get(["hkGeneratedNotes", MINDMAP_STORAGE_KEY, PAGE_META_KEY]);
+  const stored = await chrome.storage.local.get(["hkGeneratedNotes", MINDMAP_STORAGE_KEY]);
   return {
     pageKey: targetPageKey,
     note: stored.hkGeneratedNotes?.[targetPageKey],
     mindmap: stored[MINDMAP_STORAGE_KEY]?.[targetPageKey],
-    meta: stored[PAGE_META_KEY]?.[targetPageKey],
-    entries: await getStoredHighlights(targetPageKey),
+    highlightEdits: new Map(),
+    addedTags: new Set(),
   };
 };
 
 const applyReadingGuideResponse = async (rawText, provider = "chatgpt", model = "chatgpt-web", targetPageKey = pageKey) => {
+  if (applyingGuides.has(targetPageKey) || confirmingPreviews.has(targetPageKey)) throw new Error(t("desk.applyingReply"));
+  applyingGuides.add(targetPageKey);
+  const showCurrentPreview = () => {
+    if (targetPageKey !== pageKey) return;
+    const count = previewData.filter(item => item.data.url === targetPageKey).length;
+    if (count) showPreviewConfirmBar(count);
+  };
+  try {
+    showCurrentPreview();
+    return await applyReadingGuide(rawText, provider, model, targetPageKey);
+  } finally {
+    applyingGuides.delete(targetPageKey);
+    showCurrentPreview();
+  }
+};
+
+const applyReadingGuide = async (rawText, provider, model, targetPageKey) => {
   await domainPolicyLoaded;if(!domainAllowsHighlights())throw new Error(t('sidebar.domainDisabled'));
   if (targetPageKey !== pageKey) throw new Error(t("sidebar.parseError"));
+  const title = document.title;
   const parsed = HkParsers.parseReadingGuideResponse(rawText, {
     categories: aiSettings.categories,
     toHexColor,
@@ -1098,7 +1127,7 @@ const applyReadingGuideResponse = async (rawText, provider = "chatgpt", model = 
   if (!HkParsers.matchesReadingGuideSource(parsed, targetPageKey, getPagePlainText())) {
     throw new Error(t("sidebar.sourceMismatch"));
   }
-  const undoSnapshot = previewUndo || await capturePreviewUndo(targetPageKey);
+  const undoSnapshot = previewUndo?.pageKey === targetPageKey ? previewUndo : await capturePreviewUndo(targetPageKey);
   const latestPalette = await refreshPaletteFromStorage();
   if (targetPageKey !== pageKey) throw new Error(t("sidebar.parseError"));
   const usageCounts = await collectColorUsageCounts();
@@ -1128,17 +1157,30 @@ const applyReadingGuideResponse = async (rawText, provider = "chatgpt", model = 
   // Reapplying a reply should refresh explanations on existing marks too.
   const entries = await getStoredHighlights(targetPageKey);
   if (targetPageKey !== pageKey) throw new Error(t("sidebar.sourceMismatch"));
-  let updatedExisting = false;
-  const revisedEntries = entries.map((entry) => {
+  const revisions = new Map();
+  for (const entry of entries) {
     const item = guideItems.find((candidate) => HkParsers.looseKey(candidate.text) === HkParsers.looseKey(entry.text));
-    if (!item) return entry;
+    if (!item) continue;
     const note = formatAiNote(item.reason, item.extra, item.source);
-    if (entry.note === note && entry.kind === item.kind) return entry;
-    updatedExisting = true;
-    setAllMarksMetadata(entry.id, { note, kind: item.kind });
-    return { ...entry, note, kind: item.kind };
-  });
-  if (updatedExisting) await setStoredHighlights(revisedEntries, targetPageKey);
+    if (entry.note !== note || entry.kind !== item.kind) revisions.set(entry.id, { note, kind: item.kind });
+  }
+  if (revisions.size) {
+    const previewEdits = aiSettings.usePreview && (tasks.length || previewData.some(item => item.data.url === targetPageKey));
+    if (previewEdits) {
+      const result = await writeHighlightMutation({type:"HK_GUIDE_HIGHLIGHT_NOTES",pageKey:targetPageKey,
+        edits:[...revisions].map(([id,after])=>({id,after}))});
+      for (const edit of result.edits) {
+        const previous = undoSnapshot.highlightEdits.get(edit.id);
+        const before = Object.fromEntries(["note", "kind"].map(field =>
+          [field, previous?.after[field] === edit.before[field] ? previous.before[field] : edit.before[field]]));
+        undoSnapshot.highlightEdits.set(edit.id, { ...edit, before });
+      }
+    } else {
+      await updateHighlightEntries(revisions, targetPageKey);
+    }
+  }
+  if (targetPageKey !== pageKey) throw new Error(t("sidebar.sourceMismatch"));
+  revisions.forEach((changes, id) => setAllMarksMetadata(id, changes));
   previewData.forEach((preview) => {
     if (preview.data.url !== targetPageKey) return;
     const item = guideItems.find((candidate) => HkParsers.looseKey(candidate.text) === HkParsers.looseKey(preview.data.text));
@@ -1152,14 +1194,13 @@ const applyReadingGuideResponse = async (rawText, provider = "chatgpt", model = 
   let previewing = previewData.some((item) => item.data.url === targetPageKey);
   let unmatchedTasks = [];
   if (tasks.length) {
-    const result = await applyAutoHighlightTasksBatch(tasks, aiSettings.usePreview);
+    const result = await applyAutoHighlightTasksBatch(tasks, aiSettings.usePreview, targetPageKey);
     if (targetPageKey !== pageKey) throw new Error(t("sidebar.parseError"));
     unmatchedTasks = result.unmatched;
     appliedCount = result.appliedCount;
     previewing = aiSettings.usePreview && previewData.length > 0;
-    if (previewing) showPreviewConfirmBar(previewData.length);
   }
-  await ensurePageMetaTitle(pageKey, document.title);
+  await ensurePageMetaTitle(targetPageKey, title);
   const unmatchedByKey = new Map(unmatchedTasks.map((item) => [HkParsers.looseKey(item.text), item]));
   const unmatchedKeys = new Set(unmatchedByKey.keys());
   const isCovered = (item) => Boolean(unmatchedByKey.get(HkParsers.looseKey(item.text))?.covered);
@@ -1168,14 +1209,18 @@ const applyReadingGuideResponse = async (rawText, provider = "chatgpt", model = 
     unavailable: unmatchedKeys.has(HkParsers.looseKey(item.text)),
     ...(isCovered(item) ? { covered: true } : {}),
   }));
-  if (previewData.some((item) => item.data.url === targetPageKey)) previewUndo = undoSnapshot;
-  await saveReadingGuideContext(parsed.context, provider, model, targetPageKey,
+  const pendingUndo = previewData.some((item) => item.data.url === targetPageKey) ? undoSnapshot : null;
+  if (pendingUndo) previewUndo = pendingUndo;
+  const savedNote = await saveReadingGuideContext(parsed.context, provider, model, targetPageKey,
     unmatchedTasks.filter((item) => item.kind === "term"),
     unmatchedTasks.filter((item) => item.kind !== "term"), savedGuideItems);
-  if (parsed.mindmap && parseMindmapOutline(parsed.mindmap)) {
-    await saveMindmap(parsed.mindmap, parseMindmapOutline(parsed.mindmap).title, targetPageKey);
+  if (pendingUndo && savedNote) pendingUndo.noteApplied = savedNote;
+  const mindmap = parsed.mindmap && parseMindmapOutline(parsed.mindmap);
+  if (mindmap) {
+    const savedMindmap = await saveMindmap(parsed.mindmap, mindmap.title, targetPageKey);
+    if (pendingUndo && savedMindmap) pendingUndo.mindmapApplied = savedMindmap;
   }
-  if (parsed.tags) await applyAiPageTags(parsed.tags, targetPageKey);
+  if (parsed.tags) await applyAiPageTags(parsed.tags, targetPageKey, pendingUndo?.addedTags);
   return {
     success: true,
     context: parsed.context,
@@ -1242,6 +1287,7 @@ const saveMindmap = async (outlineText, title, targetPageKey = pageKey) => {
     generatedAt: Date.now(),
   };
   await storage.set({ [MINDMAP_STORAGE_KEY]: maps });
+  return maps[targetPageKey];
 };
 
 const normalizeAutoHighlightItems = (payload, palette) => {
@@ -1468,9 +1514,9 @@ const findSpanForTextInIndex = (searchIndex, targetText, takenIntervals, accept 
   return findFoldedSpan(searchIndex, targetText, takenIntervals, accept);
 };
 
-const applyAutoHighlightTasksBatch = async (tasks, usePreview) => {
+const applyAutoHighlightTasksBatch = async (tasks, usePreview, targetPageKey = pageKey) => {
   await domainPolicyLoaded;if(!domainAllowsHighlights())throw new Error(t('sidebar.domainDisabled'));
-  const targetPageKey = pageKey;
+  if (targetPageKey !== pageKey) throw new Error(t("sidebar.sourceMismatch"));
   const searchIndex = buildNormalizedSearchIndex();
   if (searchIndex) {
     searchIndex.normalizedTextLower = searchIndex.normalizedText.toLowerCase();
@@ -1576,8 +1622,14 @@ const applyAutoHighlightTasksBatch = async (tasks, usePreview) => {
   if (newEntries.length) {
     panelRefreshSuppressed = true;
     try {
-      const existing = await getStoredHighlights(targetPageKey);
-      await setStoredHighlights([...existing, ...newEntries], targetPageKey);
+      await appendStoredHighlights(newEntries, targetPageKey);
+    } catch (error) {
+      if (targetPageKey === pageKey) {
+        for (const entry of newEntries) {
+          document.querySelectorAll(`[${HIGHLIGHT_ATTR}="${CSS.escape(entry.id)}"]`).forEach(unwrapHighlightElement);
+        }
+      }
+      throw error;
     } finally {
       panelRefreshSuppressed = false;
     }
@@ -1690,19 +1742,23 @@ const saveGeneratedNote = async (pageUrl, notePayload) => {
       [pageUrl]: merged,
     };
     await chrome.storage?.local.set({ hkGeneratedNotes: nextNotes });
+    return merged;
   } catch (error) {
     console.debug("儲存筆記失敗", error);
   }
 };
 
-const clearPageHighlights = async () => {
-  document.querySelectorAll(`.${HIGHLIGHT_CLASS}`).forEach(unwrapHighlightElement);
-  previewData = [];
-  previewUndo = null;
-  hidePreviewConfirmBar();
-  await setStoredHighlights([], pageKey);
+const clearPageHighlights = async (source = pageKey) => {
+  const marks = source === pageKey ? [...document.querySelectorAll(`.${HIGHLIGHT_CLASS}`)] : [];
+  const previews = new Set(previewData.filter(item => item.data.url === source));
+  await writeHighlightMutation({type:"HK_DELETE_PAGE_HIGHLIGHTS",pageKey:source,ids:null});
+  previewData = previewData.filter(item => !previews.has(item));
+  if (previewUndo?.pageKey === source && !previewData.some(item => item.data.url === source)) previewUndo = null;
+  if (source !== pageKey) return;
+  marks.forEach(unwrapHighlightElement);
+  if (!previewData.length) hidePreviewConfirmBar();
   await refreshHighlightPanelIfVisible();
-  setAiPanelStatus(t("ai.statusClearedAndReady"));
+  if (source === pageKey) setAiPanelStatus(t("ai.statusClearedAndReady"));
 };
 
 // 刪除側欄的單一項目：頁面標記、預覽與 AI 導覽清單都要一起移除，否則會以「不在頁面上」再出現。
@@ -1813,7 +1869,12 @@ const showPreviewConfirmBar = (count) => {
     confirmBtn.type = "button";
     confirmBtn.className = "hk-preview-bar-confirm";
     confirmBtn.textContent = t("panel.previewConfirm");
-    confirmBtn.addEventListener("click", () => confirmPreviewHighlights());
+    confirmBtn.addEventListener("click", () => {
+      const source = pageKey;
+      confirmPreviewHighlights().catch(error => {
+        if (source === pageKey) setAiPanelStatus(error?.message || t("storage.saveFailed"), true);
+      });
+    });
     const cancelBtn = document.createElement("button");
     cancelBtn.type = "button";
     cancelBtn.className = "hk-preview-bar-cancel";
@@ -1826,6 +1887,7 @@ const showPreviewConfirmBar = (count) => {
   }
   const msg = document.getElementById("hk-preview-bar-msg");
   if (msg) msg.textContent = t("panel.previewMessage", { count });
+  bar.querySelectorAll("button").forEach(button => { button.disabled = confirmingPreviews.has(pageKey) || applyingGuides.has(pageKey); });
   bar.hidden = false;
 };
 
@@ -1835,27 +1897,31 @@ const hidePreviewConfirmBar = () => {
 };
 
 const confirmPreviewHighlights = async () => {
-  const toSave = [...previewData];
-  previewData = [];
-  previewUndo = null;
-  hidePreviewConfirmBar();
-  const entries = [];
-  toSave.forEach((item) => {
-    document
-      .querySelectorAll(`[${HIGHLIGHT_ATTR}="${item.data.id}"]`)
-      .forEach((el) => el.classList.remove("hk-highlight-preview"));
-    entries.push(item.data);
-  });
-  if (entries.length) {
-    panelRefreshSuppressed = true;
-    try {
-      const existing = await getStoredHighlights();
-      await setStoredHighlights([...existing, ...entries]);
-    } finally {
-      panelRefreshSuppressed = false;
+  const source = pageKey;
+  const title = document.title;
+  const toSave = previewData.filter(item => item.data.url === source);
+  if (!toSave.length || confirmingPreviews.has(source) || applyingGuides.has(source)) return;
+  const committed = new Set(toSave.map(item => item.data.id));
+  confirmingPreviews.add(source);
+  showPreviewConfirmBar(toSave.length);
+  try {
+    await appendStoredHighlights(toSave.map(item => item.data), source);
+    previewData = previewData.filter(item => item.data.url !== source || !committed.has(item.data.id));
+    if (previewUndo?.pageKey === source && !previewData.some(item => item.data.url === source)) previewUndo = null;
+    if (source === pageKey) {
+      committed.forEach(id => document.querySelectorAll(`[${HIGHLIGHT_ATTR}="${CSS.escape(id)}"]`)
+        .forEach(el => el.classList.remove("hk-highlight-preview")));
+    }
+  } finally {
+    confirmingPreviews.delete(source);
+    if (source === pageKey) {
+      const remaining = previewData.filter(item => item.data.url === source).length;
+      if (remaining) showPreviewConfirmBar(remaining);
+      else hidePreviewConfirmBar();
     }
   }
-  await ensurePageMetaTitle(pageKey, document.title);
+  await ensurePageMetaTitle(source, title);
+  if (source !== pageKey) return;
   await refreshHighlightPanelIfVisible();
   setAiPanelStatus(t("ai.applied", { count: toSave.length }));
   notifyPageChanged();
@@ -1863,23 +1929,27 @@ const confirmPreviewHighlights = async () => {
 
 const restorePreviewUndo = async (undo) => {
   const key = undo.pageKey;
-  const stored = await chrome.storage.local.get(["hkGeneratedNotes", MINDMAP_STORAGE_KEY, PAGE_META_KEY]);
-  const restore = (map, value) => {
+  const stored = await chrome.storage.local.get(["hkGeneratedNotes", MINDMAP_STORAGE_KEY]);
+  const updates = {};
+  const restore = (mapKey, value, applied) => {
+    const map = stored[mapKey];
+    if (!applied || JSON.stringify(map?.[key]) !== JSON.stringify(applied)) return;
     const next = { ...(map || {}) };
     if (value === undefined) delete next[key];
     else next[key] = value;
-    return next;
+    updates[mapKey] = next;
   };
-  const notes = restore(stored.hkGeneratedNotes, undo.note);
-  highlightPanelState.notesByPage = notes;
-  await chrome.storage.local.set({
-    hkGeneratedNotes: notes,
-    [MINDMAP_STORAGE_KEY]: restore(stored[MINDMAP_STORAGE_KEY], undo.mindmap),
-    [PAGE_META_KEY]: restore(stored[PAGE_META_KEY], undo.meta),
-  });
-  // 重新套用時可能改過既有標記的註解，也一起還原。
-  await setStoredHighlights(undo.entries, key);
-  undo.entries.forEach((entry) => setAllMarksMetadata(entry.id, { note: entry.note, kind: entry.kind }));
+  restore("hkGeneratedNotes", undo.note, undo.noteApplied);
+  restore(MINDMAP_STORAGE_KEY, undo.mindmap, undo.mindmapApplied);
+  if (Object.keys(updates).length) await chrome.storage.local.set(updates);
+  if (updates.hkGeneratedNotes) highlightPanelState.notesByPage = updates.hkGeneratedNotes;
+  if (undo.addedTags?.size) await patchPageMetadata(key, { type: "remove-tags", tags: [...undo.addedTags] });
+  // 只還原預覽實際修改、而且之後未再被編輯的欄位。
+  if (undo.highlightEdits.size) {
+    const result = await writeHighlightMutation({type:"HK_GUIDE_HIGHLIGHT_NOTES",pageKey:key,
+      restore:true,edits:[...undo.highlightEdits.values()]});
+    if (key === pageKey) result.edits.forEach(({id,after}) => setAllMarksMetadata(id,{note:after.note??"",kind:after.kind}));
+  }
 };
 
 // 側欄不一定收得到 storage 事件（內容沒變時），明確通知它重讀。
@@ -1894,6 +1964,7 @@ const notifyPageChanged = () => {
 };
 
 const cancelPreviewHighlights = async () => {
+  if (confirmingPreviews.has(pageKey) || applyingGuides.has(pageKey)) return;
   const toRemove = [...previewData];
   const undo = previewUndo;
   previewData = [];
@@ -1914,22 +1985,20 @@ const cancelPreviewHighlights = async () => {
 
 // AI 回傳的「標籤」區塊：解析後併入目前頁面既有標籤（聯集，不覆蓋手動加的），
 // 並同步面板狀態讓標籤即時顯示。回傳實際新增的標籤數。
-const applyAiPageTags = async (rawTagsSection, targetPageKey = pageKey) => {
+const applyAiPageTags = async (rawTagsSection, targetPageKey = pageKey, previewTags) => {
   const aiTags = HkParsers.parsePageTags(rawTagsSection);
   if (!aiTags.length) return 0;
-  const existing = await getPageTags(targetPageKey);
-  const merged = Array.from(new Set([...existing, ...aiTags]));
-  await setPageTags(targetPageKey, merged);
-  const prevMeta = highlightPanelState.pageMeta?.[targetPageKey] || {};
+  const { meta, added } = await patchPageMetadata(targetPageKey, { type: "add-tags", tags: aiTags });
+  if (previewTags) added.forEach(tag => previewTags.add(tag));
   highlightPanelState.pageMeta = {
     ...highlightPanelState.pageMeta,
-    [targetPageKey]: { ...prevMeta, tags: merged },
+    [targetPageKey]: meta,
   };
-  return merged.length - existing.length;
+  return added.length;
 };
 
-const applyNotePayload = async (noteText, { context } = {}) => {
-  const previous = highlightPanelState.notesByPage[pageKey] || {};
+const applyNotePayload = async (noteText, { context, source = pageKey } = {}) => {
+  const previous = highlightPanelState.notesByPage[source] || {};
   const notePayload = {
     ...previous,
     ...(typeof noteText === "string" && noteText.trim() ? { note: noteText } : {}),
@@ -1937,22 +2006,24 @@ const applyNotePayload = async (noteText, { context } = {}) => {
     provider: aiSettings.provider === "gemini-web" ? "gemini-web" : "chatgpt",
     model: aiSettings.provider === "gemini-web" ? "gemini-web" : "chatgpt-web",
     generatedAt: Date.now(),
-    url: pageKey,
+    url: source,
   };
   highlightPanelState.notesByPage = {
     ...highlightPanelState.notesByPage,
-    [pageKey]: notePayload,
+    [source]: notePayload,
   };
-  await saveGeneratedNote(pageKey, notePayload);
+  await saveGeneratedNote(source, notePayload);
   return notePayload;
 };
 
 // 套用「分享的筆記」到當前頁面：標註走 AI 套用管線（文字重新定位、
 // 保留顏色與註解），摘要／心智圖／標籤／標題各自寫入。
 // payload: { title, tags, hl:[{text,note,color}], note, mindmap }
-const applySharedPayload = async (payload, { overwrite = false } = {}) => {
+const applySharedPayload = async (payload, { overwrite = false, source = pageKey } = {}) => {
+  if (source !== pageKey) throw new Error(t("sidebar.sourceMismatch"));
+  const title = payload.title || document.title;
   if (overwrite) {
-    await clearPageHighlights();
+    await clearPageHighlights(source);
   }
   let highlight = null;
   const items = Array.isArray(payload.hl) ? payload.hl : [];
@@ -1970,10 +2041,11 @@ const applySharedPayload = async (payload, { overwrite = false } = {}) => {
       preferredPalette
     );
     if (tasks.length) {
+      if (source !== pageKey) throw new Error(t("sidebar.sourceMismatch"));
       setAiPanelStatus(t("ai.statusApplyingHighlights"));
       const { appliedCount, skippedCount } = await applyAutoHighlightTasksBatch(
         tasks,
-        false // 分享匯入不走預覽，直接套用
+        false, source // 分享匯入不走預覽，直接套用
       );
       highlight = { appliedCount, skippedCount, previewing: false };
     }
@@ -1981,12 +2053,12 @@ const applySharedPayload = async (payload, { overwrite = false } = {}) => {
   const noteText = (payload.note || "").trim();
   const context = typeof payload.context === "string" ? payload.context.trim() : "";
   if (noteText || context) {
-    await applyNotePayload(noteText, { context });
+    await applyNotePayload(noteText, { context, source });
   }
   if (typeof payload.personalNote === "string") {
     const stored = await chrome.storage.local.get("hkPersonalNotes");
     const personalNotes = { ...(stored?.hkPersonalNotes || {}) };
-    personalNotes[pageKey] = { text: payload.personalNote, updatedAt: Date.now() };
+    personalNotes[source] = { text: payload.personalNote, updatedAt: Date.now() };
     await chrome.storage.local.set({ hkPersonalNotes: personalNotes });
   }
   const outline = (payload.mindmap || "").trim();
@@ -1994,7 +2066,7 @@ const applySharedPayload = async (payload, { overwrite = false } = {}) => {
     try {
       const tree = parseMindmapOutline(outline);
       if (tree) {
-        await saveMindmap(outline, tree.title);
+        await saveMindmap(outline, tree.title, source);
       }
     } catch (mapError) {
       console.debug("寫入分享心智圖失敗", mapError);
@@ -2004,12 +2076,12 @@ const applySharedPayload = async (payload, { overwrite = false } = {}) => {
   const tags = Array.isArray(payload.tags) ? payload.tags.filter(Boolean) : [];
   if (tags.length) {
     try {
-      tagsAdded = await applyAiPageTags(tags.join(", "));
+      tagsAdded = await applyAiPageTags(tags.join(", "), source);
     } catch (tagError) {
       console.debug("匯入分享標籤失敗", tagError);
     }
   }
-  await ensurePageMetaTitle(pageKey, payload.title || document.title);
+  await ensurePageMetaTitle(source, title);
   if (!highlight && !noteText && !context && typeof payload.personalNote !== "string") {
     throw new Error(t("ai.errUnrecognized"));
   }
@@ -4362,30 +4434,28 @@ const refreshHighlightPanelIfVisible = async () => {
 
 const applyColorChange = async (color) => {
   if (!activeHighlight || !activeHighlightId) return;
+  const id = activeHighlightId;
+  const source = pageKey;
   const nextColor = toHexColor(color || DEFAULT_COLOR);
-  setAllMarksMetadata(activeHighlightId, {
-    color: nextColor,
-    note: activeHighlight.dataset.hkNote ?? "",
-  });
+  const stillSelected = () => source === pageKey && id === activeHighlightId && currentColor === nextColor;
   currentColor = nextColor;
   if (highlightMenuEls?.colorInput) {
     highlightMenuEls.colorInput.value = nextColor;
   }
-  if (!colorPalette.includes(nextColor)) {
-    await persistColorPalette([...colorPalette, nextColor]);
-  }
   try {
-    await updateHighlightEntry(activeHighlightId, { color: nextColor });
+    if (!await updateHighlightEntry(id, { color: nextColor }, source)) throw new Error(t("sidebar.noMatch"));
+    if (source === pageKey) setAllMarksMetadata(id, { color: nextColor });
+    if (!colorPalette.includes(nextColor)) await persistColorPalette([...colorPalette, nextColor]);
     try {
-      await chrome.storage?.local.set({ hkLastColor: nextColor });
+      await chrome.storage?.local.set({ hkLastColor: currentColor });
     } catch (storageError) {
       console.debug("更新預設 highlight 顏色失敗", storageError);
     }
-    setHighlightMenuStatus(t("menu.colorUpdated"));
-    await refreshHighlightPanelIfVisible();
+    if (stillSelected()) setHighlightMenuStatus(t("menu.colorUpdated"));
+    if (source === pageKey) await refreshHighlightPanelIfVisible();
   } catch (error) {
     console.debug("更新 highlight 顏色失敗", error);
-    setHighlightMenuStatus(t("menu.colorUpdateFailed"), true);
+    if (stillSelected()) setHighlightMenuStatus(t("menu.colorUpdateFailed"), true);
   }
 };
 
@@ -4393,23 +4463,23 @@ const handleSaveNote = async () => {
   if (!activeHighlight || !activeHighlightId || !highlightMenuEls?.noteField) {
     return;
   }
-  const note = highlightMenuEls.noteField.value ?? "";
+  const id = activeHighlightId;
+  const source = pageKey;
+  const field = highlightMenuEls.noteField;
+  const note = field.value ?? "";
   const trimmedNote = note.trim();
-  const normalizedColor =
-    activeHighlight.dataset.hkColor ||
-    highlightMenuEls.colorInput?.value ||
-    DEFAULT_COLOR;
-  setAllMarksMetadata(activeHighlightId, { color: normalizedColor, note: trimmedNote });
+  const sameDraft = () => source === pageKey && id === activeHighlightId && highlightMenuEls?.noteField === field && field.value === note;
   try {
-    await updateHighlightEntry(activeHighlightId, { note: trimmedNote });
-    if (highlightMenuEls.noteField) {
-      highlightMenuEls.noteField.value = trimmedNote;
+    if (!await updateHighlightEntry(id, { note: trimmedNote }, source)) throw new Error(t("sidebar.noMatch"));
+    if (source === pageKey) setAllMarksMetadata(id, { note: trimmedNote });
+    if (sameDraft()) {
+      field.value = trimmedNote;
+      setHighlightMenuStatus(t("menu.noteSaved"));
     }
-    setHighlightMenuStatus(t("menu.noteSaved"));
-    await refreshHighlightPanelIfVisible();
+    if (source === pageKey) await refreshHighlightPanelIfVisible();
   } catch (error) {
     console.debug("儲存 highlight 註解失敗", error);
-    setHighlightMenuStatus(t("menu.noteSaveFailed"), true);
+    if (sameDraft()) setHighlightMenuStatus(t("menu.noteSaveFailed"), true);
   }
 };
 
@@ -5707,6 +5777,9 @@ const setHighlightMetadata = (element, { color, note, kind }) => {
   if (kind === "term" || kind === "passage") {
     element.dataset.hkKind = kind;
     element.setAttribute("data-hk-kind", kind);
+  } else if (kind === null) {
+    delete element.dataset.hkKind;
+    element.removeAttribute("data-hk-kind");
   }
   if (overlayEntry && element === overlayEntry.group) {
     renderTranslatedHighlightOverlay(overlayEntry);
@@ -5905,18 +5978,18 @@ const isQuotaError = (error) => {
   return msg.includes("quota") || msg.includes("exceeded");
 };
 
+const reportHighlightWriteError = (error) => showHkToast(
+  isQuotaError(error) ? t("storage.quotaToast") : t("storage.saveFailed"),
+  { isError: true }
+);
+
 const setStoredHighlights = async (highlights, key = pageKey) => {
   if (!storage) return;
   colorUsageCache = null; // 標註有變動 → 讓色彩統計快取失效
   try {
     await storage.set({ [key]: highlights });
   } catch (error) {
-    showHkToast(
-      isQuotaError(error)
-        ? t("storage.quotaToast")
-        : t("storage.saveFailed"),
-      { isError: true }
-    );
+    reportHighlightWriteError(error);
     throw error;
   }
 };
@@ -5936,20 +6009,9 @@ const ensurePageMetaTitle = async (url, title) => {
   if (!storage) return;
   if (typeof title !== "string" || !title.trim()) return;
   try {
-    const meta = await getPageMeta();
-    const existing = meta[url] ?? {};
-    if (existing.title === title) return;
-    meta[url] = {
-      ...existing,
-      title: title.trim(),
-      updatedAt: Date.now(),
-    };
-    await setPageMeta(meta);
+    const { meta } = await patchPageMetadata(url, {type:"title",title});
     if (highlightPanelState.pageMeta[url]) {
-      highlightPanelState.pageMeta[url] = {
-        ...highlightPanelState.pageMeta[url],
-        title: title.trim(),
-      };
+      highlightPanelState.pageMeta[url] = meta;
     }
   } catch (error) {
     console.debug("更新頁面標題失敗", error);
@@ -5963,22 +6025,22 @@ const getPageTags = async (key = pageKey) => {
   return Array.from(new Set(tags.map((tag) => tag.trim()).filter(Boolean)));
 };
 
-const setPageTags = async (key, tags) => {
-  const meta = await getPageMeta();
-  meta[key] = {
-    ...(meta[key] ?? {}),
-    tags: Array.from(new Set(tags.map((tag) => tag.trim()).filter(Boolean))),
-    updatedAt: Date.now(),
-  };
-  await setPageMeta(meta);
+const setPageTags = (key, tags) => patchPageMetadata(key, {type:"replace-tags",tags});
+
+const patchPageMetadata = async (key, action) => {
+  const result = await chrome.runtime.sendMessage({type:"HK_PATCH_PAGE_METADATA",pageKey:key,action});
+  if (!result?.success) throw new Error(result?.error || t("storage.saveFailed"));
+  return result;
 };
 
 const saveHighlight = async (entry) => {
   if (!storage) return;
-  const highlights = await getStoredHighlights(entry.url ?? pageKey);
-  await setStoredHighlights([...highlights, entry], entry.url ?? pageKey);
+  await appendStoredHighlights([entry], entry.url??pageKey);
   globalThis.HkReadingDeskUI?.onHighlight(entry);
 };
+
+const appendStoredHighlights = (entries, key) =>
+  writeHighlightMutation({type:"HK_MUTATE_PAGE_HIGHLIGHTS",pageKey:key,action:{type:"append",entries}});
 
 const updateHighlightEntry = (id, partial, key = pageKey) =>
   updateHighlightEntries(new Map([[id, partial]]), key);
@@ -5986,28 +6048,26 @@ const updateHighlightEntry = (id, partial, key = pageKey) =>
 // 一次更新多筆，只寫入一次。partials：Map(id → 要合併的欄位)。
 const updateHighlightEntries = async (partials, key = pageKey) => {
   if (!storage) return false;
-  const highlights = await getStoredHighlights(key);
-  let updated = false;
-  const next = highlights.map((item) => {
-    if (!partials.has(item.id)) return item;
-    updated = true;
-    return { ...item, ...partials.get(item.id) };
-  });
-  if (updated) {
-    await setStoredHighlights(next, key);
-  }
-  return updated;
+  const result=await writeHighlightMutation({type:"HK_MUTATE_PAGE_HIGHLIGHTS",pageKey:key,action:{type:"update",partials:[...partials]}});
+  return result.changed;
 };
 
 const deleteHighlightEntry = async (id, key = pageKey) => {
   if (!storage) return false;
-  const highlights = await getStoredHighlights(key);
-  const next = highlights.filter((item) => item.id !== id);
-  if (next.length !== highlights.length) {
-    await setStoredHighlights(next, key);
-    return true;
+  const result=await writeHighlightMutation({type:"HK_DELETE_PAGE_HIGHLIGHTS",pageKey:key,ids:[id]});
+  return result.count>0;
+};
+
+const writeHighlightMutation = async (message) => {
+  colorUsageCache=null;
+  try {
+    const result=await chrome.runtime.sendMessage(message);
+    if(!result?.success)throw new Error(result?.error||t("storage.saveFailed"));
+    return result;
+  } catch(error) {
+    reportHighlightWriteError(error);
+    throw error;
   }
-  return false;
 };
 
 const findHighlightEntry = async (id, key = pageKey) => {
@@ -6343,21 +6403,12 @@ const findTranslatedHighlightAtPoint = (event) => {
   const x = event.clientX;
   const y = event.clientY;
   if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+  const viewport = { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
+  const clips = new Map();
+  const containsPoint = rect => x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
   for (const entry of translatedHighlightOverlays.values()) {
-    const rects =
-      entry.mode === "css"
-        ? getTranslatedHighlightRects(entry.visualRanges || entry.range)
-        : [getHighlightVisualRect(entry.group)].filter(Boolean);
-    for (const rect of rects) {
-      if (
-        x >= rect.left &&
-        x <= rect.right &&
-        y >= rect.top &&
-        y <= rect.bottom
-      ) {
-        return entry.group;
-      }
-    }
+    if (!getTranslatedHighlightRects(entry.visualRanges || entry.range).some(containsPoint)) continue;
+    if (getVisibleTranslatedRects(entry, clips, viewport).some(containsPoint)) return entry.group;
   }
   return null;
 };
@@ -6373,6 +6424,7 @@ const handleHighlightClick = (event) => {
   event.stopPropagation();
   hideFloatingButton();
   hideNoteTooltip();
+  globalThis.HkPageAnnotations?.reveal(highlightEl.getAttribute(HIGHLIGHT_ATTR));
   openHighlightMenu(highlightEl).catch(error=>showHkToast(error.message,{isError:true}));
 };
 
@@ -6551,17 +6603,20 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       try {
         if (!message.pageKey || message.pageKey !== pageKey) throw new Error(t("sidebar.sourceMismatch"));
         if (typeof message.id !== "string" || !message.id) throw new Error(t("sidebar.noMatch"));
-        const entry = await findHighlightEntry(message.id);
+        const entry = await findHighlightEntry(message.id,message.pageKey);
         if (message.pageKey !== pageKey) throw new Error(t("sidebar.sourceMismatch"));
         if (!entry) throw new Error(t("sidebar.noMatch"));
         if (message.type === "DELETE_PAGE_HIGHLIGHT") {
-          await deleteHighlightEntry(message.id);
-          document.querySelectorAll(`[${HIGHLIGHT_ATTR}="${CSS.escape(message.id)}"]`).forEach(unwrapHighlightElement);
+          if(!await deleteHighlightEntry(message.id,message.pageKey))throw new Error(t("sidebar.noMatch"));
+          if(message.pageKey===pageKey)document.querySelectorAll(`[${HIGHLIGHT_ATTR}="${CSS.escape(message.id)}"]`).forEach(unwrapHighlightElement);
         } else {
-          const note = typeof message.note === "string" ? message.note.trim() : entry.note || "";
-          const color = typeof message.color === "string" && /^#[0-9a-f]{6}$/i.test(message.color) ? message.color : entry.color;
-          await updateHighlightEntry(message.id, { note, color });
-          setAllMarksMetadata(message.id, { note, color });
+          const changes={};
+          if(typeof message.note==="string")changes.note=message.note.trim();
+          if(typeof message.color==="string"&&/^#[0-9a-f]{6}$/i.test(message.color))changes.color=message.color;
+          if(Object.keys(changes).length){
+            if(!await updateHighlightEntry(message.id,changes,message.pageKey))throw new Error(t("sidebar.noMatch"));
+            if(message.pageKey===pageKey)setAllMarksMetadata(message.id,changes);
+          }
         }
         sendResponse({ success: true });
       } catch (error) {
@@ -6686,6 +6741,10 @@ const onUrlChanged = (next) => {
   } catch (_e) {}
 
   pageKey = next;
+  previewData = previewData.filter(item => item.data.url === next);
+  if (previewUndo?.pageKey !== next) previewUndo = null;
+  if (previewData.length) showPreviewConfirmBar(previewData.length);
+  else hidePreviewConfirmBar();
   globalThis.HkReadingDeskUI?.navigate();
   globalThis.HkPageAnnotations?.reload();
   highlightPanelState.activeKey = pageKey;
@@ -6860,6 +6919,7 @@ const createShareBanner = () => {
 
 // fragment 分享：匯入到「當前頁面」（走 AI 套用管線，標註即套即見）。
 const startFragmentShareImport = (payload) => {
+  const source = pageKey;
   const { bar, msg, setActions, mkBtn } = createShareBanner();
 
   const stripHashFromUrl = () => {
@@ -6869,11 +6929,16 @@ const startFragmentShareImport = (payload) => {
   };
 
   const finish = async (overwrite) => {
+    synchronizeCurrentLocation();
+    if (source !== pageKey) { bar.remove(); return; }
     msg.textContent = t("share.importing");
     setActions([]);
     try {
-      const res = await applySharedPayload(payload, { overwrite });
+      const res = await applySharedPayload(payload, { overwrite, source });
+      synchronizeCurrentLocation();
+      if (source !== pageKey) { bar.remove(); return; }
       await refreshHighlightPanelIfVisible();
+      if (source !== pageKey) { bar.remove(); return; }
       msg.textContent = t("share.done", {
         count: res.highlight?.appliedCount || 0,
       });
@@ -6886,11 +6951,15 @@ const startFragmentShareImport = (payload) => {
   };
 
   const promptImport = async () => {
+    synchronizeCurrentLocation();
+    if (source !== pageKey) { bar.remove(); return; }
     let existing = [];
     try {
-      const stored = await chrome.storage.local.get(pageKey);
-      existing = Array.isArray(stored?.[pageKey]) ? stored[pageKey] : [];
+      const stored = await chrome.storage.local.get(source);
+      existing = Array.isArray(stored?.[source]) ? stored[source] : [];
     } catch (_e) {}
+    synchronizeCurrentLocation();
+    if (source !== pageKey) { bar.remove(); return; }
     if (!existing.length) return finish(false);
     // 本頁已有標註 → 併入／覆蓋／取消
     msg.textContent = t("share.conflict", { count: existing.length });
@@ -7095,20 +7164,97 @@ const ensureNoteTooltip = () => {
   el.className = "hk-note-tooltip";
   el.setAttribute("role", "tooltip");
   el.addEventListener("mouseenter", () => clearTimeout(tooltipHideTimer));
-  el.addEventListener("mouseleave", () => {tooltipHideTimer=setTimeout(hideNoteTooltip,160);});
-  document.body.appendChild(el);
+  el.addEventListener("mouseleave", () => scheduleNoteTooltipHide(160));
+  const annotations = globalThis.HkPageAnnotations;
+  if (annotations) {
+    el.classList.add("is-draggable");
+    annotations.bindDrag(el, {
+      preview: () => tooltipHighlight,
+      move: ({ x, y }) => {
+        el.style.left = `${x - window.scrollX}px`;
+        el.style.top = `${y - window.scrollY}px`;
+      },
+      drop: (placement) => {
+        if (tooltipHighlight && annotations.place(tooltipHighlight.source, tooltipHighlight.id, placement)) {
+          hideNoteTooltip();
+        }
+      },
+      cancel: hideNoteTooltip,
+    });
+    for (const type of ["mousedown", "mouseup"]) el.addEventListener(type, event => event.stopPropagation());
+  }
+  document.documentElement.appendChild(el);
   highlightNoteTooltip = el;
   return el;
+};
+
+const getHighlightColumn = (mark) =>
+  (mark.closest("article,.markdown-body,.prose,[role=article]") ||
+    mark.closest("p,li,blockquote,pre,h1,h2,h3,h4,td") ||
+    mark.parentElement)?.getBoundingClientRect();
+
+const clipAnnotationRect = (rect, clip) => {
+  const left = Math.max(rect.left, clip.left), right = Math.min(rect.right, clip.right);
+  const top = Math.max(rect.top, clip.top), bottom = Math.min(rect.bottom, clip.bottom);
+  return left < right && top < bottom ? { left, right, top, bottom } : null;
+};
+
+const getAnnotationClip = (element, cache, viewport) => {
+  if (!element || element === document.body || element === document.documentElement) return viewport;
+  if (cache.has(element)) return cache.get(element);
+  const clip = getAnnotationClip(element.parentElement, cache, viewport);
+  const style = getComputedStyle(element);
+  const crops = value => /^(auto|scroll|hidden|clip|overlay)$/.test(value);
+  const canClip = style.display !== "inline" && style.display !== "contents";
+  const clipX = canClip && crops(style.overflowX);
+  const clipY = canClip && crops(style.overflowY);
+  let result = clip;
+  if (clipX || clipY) {
+    const rect = element.getBoundingClientRect();
+    const scaleX = element.offsetWidth ? rect.width / element.offsetWidth : 1;
+    const scaleY = element.offsetHeight ? rect.height / element.offsetHeight : 1;
+    const left = rect.left + element.clientLeft * scaleX;
+    const top = rect.top + element.clientTop * scaleY;
+    result = {
+      left: clipX ? Math.max(clip.left, left) : clip.left,
+      right: clipX ? Math.min(clip.right, left + element.clientWidth * scaleX) : clip.right,
+      top: clipY ? Math.max(clip.top, top) : clip.top,
+      bottom: clipY ? Math.min(clip.bottom, top + element.clientHeight * scaleY) : clip.bottom,
+    };
+  }
+  cache.set(element, result);
+  return result;
+};
+
+const getRangeElement = (range, fallback) => {
+  const ancestor = range?.commonAncestorContainer;
+  return (ancestor?.nodeType === 1 ? ancestor : ancestor?.parentElement) || fallback;
+};
+
+const getVisibleTranslatedRects = (entry, cache, viewport) => {
+  const ranges = entry.visualRanges || [entry.range];
+  return ranges.flatMap(range => {
+    const clip = getAnnotationClip(getRangeElement(range, entry.group), cache, viewport);
+    return getTranslatedHighlightRects(range).map(part => clipAnnotationRect(part, clip)).filter(Boolean);
+  });
 };
 
 const showNoteTooltip = (text, targetEl, interactive = false) => {
   if (!text || !targetEl) return;
   const tooltip = ensureNoteTooltip();
+  tooltipHighlight = { source: pageKey, id: targetEl.getAttribute(HIGHLIGHT_ATTR), text: getHighlightText(targetEl), note: text };
+  const rect = targetEl.getBoundingClientRect();
+  const { innerWidth, innerHeight } = window;
+  const margin = 12;
+  const gutter = globalThis.HkReadingMargin?.gutter(getHighlightColumn(targetEl) || rect, innerWidth, 360, 180, rect);
   tooltip.replaceChildren();
   tooltip.classList.toggle("is-interactive", interactive);
   tooltip.setAttribute("role", interactive ? "dialog" : "tooltip");
   tooltip.setAttribute("aria-label", t("detail.noteLabel"));
-  const noteText=document.createElement("div");noteText.className="hk-note-preview-text";noteText.textContent=HkParsers.breakNoteLines(text);tooltip.appendChild(noteText);
+  const noteText = document.createElement("div");
+  noteText.className = "hk-note-preview-text";
+  noteText.textContent = HkParsers.breakNoteLines(globalThis.HkReadingMargin?.formatNote(text) ?? text);
+  tooltip.appendChild(noteText);
   if(interactive){
     const edit=document.createElement("button");edit.type="button";edit.className="hk-note-preview-edit";edit.textContent=t("desk.editThought");
     edit.addEventListener("click",()=>{hideNoteTooltip();openHighlightMenu(targetEl).catch(error=>showHkToast(error.message,{isError:true}));});
@@ -7118,29 +7264,19 @@ const showNoteTooltip = (text, targetEl, interactive = false) => {
   // measure while invisible to avoid position flash
   tooltip.style.visibility = "hidden";
   tooltip.style.display = "block";
+  const width = gutter?.width ?? Math.min(360, innerWidth - margin * 2);
+  tooltip.style.width = `${width}px`;
 
-  const rect = targetEl.getBoundingClientRect();
-  const scrollX = window.scrollX;
-  const scrollY = window.scrollY;
-  const margin = 12;
-
-  const tooltipWidth = tooltip.offsetWidth;
   const tooltipHeight = tooltip.offsetHeight;
-  const vpWidth = window.innerWidth;
-  const vpHeight = window.innerHeight;
-
-  let top = rect.bottom + scrollY + margin;
-  let left = rect.left + scrollX + rect.width / 2 - tooltipWidth / 2;
-
-  if (left < scrollX + margin) left = scrollX + margin;
-  if (left + tooltipWidth > scrollX + vpWidth - margin) {
-    left = scrollX + vpWidth - tooltipWidth - margin;
-  }
-  if (rect.bottom + margin + tooltipHeight > vpHeight) {
-    top = rect.top + scrollY - margin - tooltipHeight;
-  }
-
-  top=Math.max(scrollY+margin,Math.min(top,scrollY+vpHeight-tooltipHeight-margin));
+  const maxTop = innerHeight - tooltipHeight - margin;
+  const below = rect.bottom + margin;
+  const above = rect.top - tooltipHeight - margin;
+  const fitsBelow = below <= maxTop;
+  const moreRoomBelow = innerHeight - rect.bottom > rect.top;
+  const fallbackTop = fitsBelow || (above < margin && moreRoomBelow) ? below : above;
+  const preferredTop = gutter ? rect.top : fallbackTop;
+  const top = Math.max(margin, Math.min(preferredTop, maxTop));
+  const left = gutter?.x ?? Math.max(margin, Math.min((rect.left + rect.right - width) / 2, innerWidth - width - margin));
   tooltip.style.left = `${left}px`;
   tooltip.style.top = `${top}px`;
   tooltip.style.visibility = "visible";
@@ -7148,8 +7284,17 @@ const showNoteTooltip = (text, targetEl, interactive = false) => {
 
 const hideNoteTooltip = () => {
   if (!highlightNoteTooltip) return;
+  clearTimeout(tooltipHideTimer);
+  tooltipHighlight = null;
   highlightNoteTooltip.style.display = "none";
   highlightNoteTooltip.style.visibility = "hidden";
+};
+
+const scheduleNoteTooltipHide = (delay) => {
+  clearTimeout(tooltipHideTimer);
+  tooltipHideTimer = setTimeout(() => {
+    if (!highlightNoteTooltip?.classList.contains("dragging")) hideNoteTooltip();
+  }, delay);
 };
 
 // ── Guided Reading ─────────────────────────────────────
@@ -7284,11 +7429,16 @@ const startGuidedReading = () => {
 };
 
 document.addEventListener("mouseover", (event) => {
+  if (highlightNoteTooltip?.classList.contains("dragging")) return;
   const target = event.target?.closest?.(`.${HIGHLIGHT_CLASS}`);
   if (!target) return;
   const note = target.dataset.hkNote?.trim();
   if (!note) return;
   clearTimeout(tooltipHideTimer);
+  if (globalThis.HkPageAnnotations?.emphasize(target.getAttribute(HIGHLIGHT_ATTR))) {
+    hideNoteTooltip();
+    return;
+  }
   showNoteTooltip(note, target);
 });
 
@@ -7296,8 +7446,9 @@ document.addEventListener("mouseout", (event) => {
   const from = event.target?.closest?.(`.${HIGHLIGHT_CLASS}`);
   if (!from) return;
   const to = event.relatedTarget?.closest?.(`.${HIGHLIGHT_CLASS}`);
-  if (to === from) return;
-  tooltipHideTimer = setTimeout(hideNoteTooltip, 180);
+  if (to && to.getAttribute(HIGHLIGHT_ATTR) === from.getAttribute(HIGHLIGHT_ATTR)) return;
+  globalThis.HkPageAnnotations?.emphasize(null);
+  scheduleNoteTooltipHide(600);
 });
 
 document.addEventListener("mouseup", handleSelectionIntent);
@@ -7327,11 +7478,12 @@ document.addEventListener(
 window.addEventListener(
   "scroll",
   (event) => {
+    const target = event.target;
+    if (target instanceof Node && highlightNoteTooltip?.contains(target)) return;
     updateTranslatedHighlightOverlays();
     // Ignore internal scrolling inside the highlight menu (e.g. scrolling the
     // note textarea after pasting a long note), otherwise the menu would close
     // the moment the textarea overflows.
-    const target = event.target;
     if (
       highlightMenu &&
       target instanceof Node &&
@@ -7341,7 +7493,7 @@ window.addEventListener(
     }
     hideFloatingButton();
     closeHighlightMenu();
-    hideNoteTooltip();
+    if (!highlightNoteTooltip?.classList.contains("dragging")) hideNoteTooltip();
   },
   true
 );
@@ -7492,6 +7644,7 @@ const handleBulkImportChange = (event) => {
 globalThis.HkDeskBridge = {
   key: () => { synchronizeCurrentLocation(); return pageKey; },
   highlights: (key) => getStoredHighlights(key),
+  placedPreviews: (positions) => previewData.map(item => item.data).filter(entry => entry.url === pageKey && positions.has(entry.id) && entry.note?.trim()),
   extract: () => applyHighlight(currentColor || DEFAULT_COLOR),
   deleteHighlights: async (source,ids) => {
     if(source!==pageKey)throw new Error(t("sidebar.sourceMismatch"));
@@ -7501,7 +7654,7 @@ globalThis.HkDeskBridge = {
       const selected=ids===null?null:new Set(ids);
       if(previewUndo?.pageKey===source){
         if(selected===null)previewUndo=null;
-        else previewUndo={...previewUndo,entries:(previewUndo.entries||[]).filter(entry=>!selected.has(entry.id))};
+        else selected.forEach(id=>previewUndo.highlightEdits.delete(id));
       }
       const previousPreviewCount=previewData.length;
       previewData=previewData.filter(item=>item.data?.url!==source || (selected!==null&&!selected.has(item.data?.id)));
@@ -7533,21 +7686,38 @@ globalThis.HkDeskBridge = {
     }
     return 'light';
   },
-  anchors: ids => ids.flatMap(id => {
-    const marks=[...document.querySelectorAll(`[${HIGHLIGHT_ATTR}="${CSS.escape(id)}"]`)];
-    const anchors=marks.map(mark=>{
-      const rect=getHighlightVisualRect(mark);
-      if(!rect || rect.bottom<0 || rect.top>innerHeight)return null;
-      const block=mark.closest("p,li,blockquote,pre,h1,h2,h3,h4,td") || mark.parentElement;
-      const article=mark.closest("article,.markdown-body,.prose,[role=article]");
-      const column=(article || block)?.getBoundingClientRect() || rect;
-      const fragments=[...(getHighlightVisualElement(mark)?.getClientRects?.() || [])]
-        .filter(part=>part.right>part.left&&part.bottom>part.top&&part.bottom>0&&part.top<innerHeight);
-      return {id,rect:{left:rect.left,right:rect.right,top:rect.top,bottom:rect.bottom},column:{left:column.left,right:column.right},fragments:fragments.length?fragments:[rect]};
-    }).filter(Boolean).sort((a,b)=>Math.abs(a.rect.top-innerHeight*.44)-Math.abs(b.rect.top-innerHeight*.44));
-    if(!anchors.length)return [];
-    return [{...anchors[0],fragments:anchors.flatMap(anchor=>anchor.fragments)}];
-  }),
+  anchors: ids => {
+    const viewport = { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
+    const clips = new Map();
+    const visibleParts = (parts, element) => {
+      const clip = getAnnotationClip(element, clips, viewport);
+      return parts.map(part => clipAnnotationRect(part, clip)).filter(Boolean);
+    };
+    return ids.flatMap(id => {
+      const marks = [...document.querySelectorAll(`[${HIGHLIGHT_ATTR}="${CSS.escape(id)}"]`)];
+      const anchors = marks.flatMap(mark => {
+        const translated = translatedHighlightOverlays.get(id);
+        const visual = getHighlightVisualElement(mark);
+        let fragments, source = mark;
+        if (translated) {
+          source = getRangeElement(translated.visualRanges?.[0] || translated.range, mark);
+          fragments = getVisibleTranslatedRects(translated, clips, viewport);
+        } else {
+          const parts = [...(visual?.getClientRects?.() || [])];
+          const fallback = parts.length ? null : getHighlightVisualRect(mark);
+          fragments = visibleParts(fallback ? [fallback] : parts, mark.parentElement);
+        }
+        if (!fragments.length) return [];
+        const rect = {
+          left: Math.min(...fragments.map(part => part.left)), right: Math.max(...fragments.map(part => part.right)),
+          top: Math.min(...fragments.map(part => part.top)), bottom: Math.max(...fragments.map(part => part.bottom)),
+        };
+        const column = getHighlightColumn(source) || rect;
+        return [{ id, rect, column: { left: column.left, right: column.right }, fragments }];
+      }).sort((a, b) => Math.abs(a.rect.top - innerHeight * .44) - Math.abs(b.rect.top - innerHeight * .44));
+      return anchors.length ? [{ ...anchors[0], fragments: anchors.flatMap(anchor => anchor.fragments) }] : [];
+    });
+  },
   focus: (key, id) => {
     if (key !== pageKey) return false;
     if (!document.querySelector(`[${HIGHLIGHT_ATTR}="${CSS.escape(id)}"]`)) return false;

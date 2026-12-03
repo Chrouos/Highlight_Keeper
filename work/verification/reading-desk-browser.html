@@ -2,42 +2,88 @@
 <script src="../../reading-desk-model.js"></script><script src="../../reading-desk-store.js"></script>
 <script>
 let deskRoot;const runtimeErrors=[];window.addEventListener("error",e=>runtimeErrors.push(e.message));const originalAttach=Element.prototype.attachShadow;Element.prototype.attachShadow=function(options){const result=originalAttach.call(this,options);if(this.id==='hk-reading-desk')deskRoot=result;return result;};
-const all={};const listeners=[];let runtimeListener;let currentPage='https://example.com/a';let failNext=false;let focusCount=0;let promptCopies=0;let openedAI=0,appliedReplies=0;let settingsRequests=[];let saveDelay=0,readDelay=0,failNoteNext=false,saveQuoteDelay=0;
+const all={hkGeneratedNotes:{"https://example.com/a":{context:"Saved article context"}}};const listeners=[];let runtimeListener;let currentPage='https://example.com/a';let failNext=false;let focusCount=0;let promptCopies=0;let openedAI=0,appliedReplies=0;let settingsRequests=[];let saveDelay=0,readDelay=0,failNoteNext=false,saveQuoteDelay=0;
 const storedHighlights={ 'https://example.com/a':[{id:'one',text:'First quote',note:'Original note',color:'#fff5b8',url:'https://example.com/a'}], 'https://example.com/b':[] };
 let replyWithInitialPreferences;
 const storage={get:async key=>key==='hkReadingPreferences'?new Promise(resolve=>{replyWithInitialPreferences=resolve;}):structuredClone(all),set:async updates=>{if(failNext){failNext=false;throw new Error('Disk full');}if(saveDelay)await new Promise(r=>setTimeout(r,saveDelay));Object.assign(all,structuredClone(updates));listeners.forEach(cb=>cb({hkReadingDesks:{}},'local'));}};
 const store=HkReadingDeskStore.createStore(storage);
-window.chrome={storage:{local:storage,onChanged:{addListener:cb=>listeners.push(cb)}},runtime:{onMessage:{addListener:cb=>runtimeListener=cb},sendMessage:async m=>{if(m.type==='HK_DESK_PATCH'){try{return{success:true,desk:await store.patch(m.pageKey,m.action)}}catch(e){return{success:false,error:e.message}}}return{success:true}}}};
+let beforePin;
+window.chrome={storage:{local:storage,onChanged:{addListener:cb=>listeners.push(cb)}},runtime:{onMessage:{addListener:cb=>runtimeListener=cb},sendMessage:async m=>{
+  try {
+    if(m.type==='HK_DESK_PATCH')return {success:true,desk:await store.patch(m.pageKey,m.action)};
+    if(m.type==='HK_DESK_PIN_HIGHLIGHT'){
+      if(beforePin)await beforePin();
+      all[m.pageKey]=structuredClone(storedHighlights[m.pageKey]||[]);
+      return {success:true,pin:await store.pinHighlight(m.pageKey,m.highlightId,m.position)};
+    }
+    return {success:true};
+  } catch(e) {return {success:false,error:e.message,code:e.code};}
+}}};
 window.HkI18n={t:k=>k.split('.').pop()};
 window.HkDeskBridge={restoreDeleted:async(source,undo)=>{await store.restoreDeleted(source,undo);storedHighlights[source]=all[source];},deleteHighlights:async(source,ids)=>{all[source]=structuredClone(storedHighlights[source]);const result=await store.deleteHighlights(source,ids);storedHighlights[source]=all[source];return result;},key:()=>currentPage,highlights:async key=>{if(readDelay)await new Promise(r=>setTimeout(r,readDelay));return structuredClone(storedHighlights[key]||[])},extract:async()=> 'one',saveNote:async(key,id,note)=>{if(failNoteNext){failNoteNext=false;throw new Error('Note save failed')}if(saveQuoteDelay)await new Promise(r=>setTimeout(r,saveQuoteDelay));const h=storedHighlights[key].find(x=>x.id===id);if(!h)throw new Error('missing source');h.note=note;},focus:()=>{focusCount++;return true},copyPrompt:async()=>{promptCopies++},openAI:async()=>{openedAI++},applyReply:async(source,text)=>{if(source!==currentPage)throw new Error("wrong source");if(text==="invalid")throw new Error("invalid reply");appliedReplies++;return{success:true,context:"Article summary",previewing:false}},sidebar:async(settings)=>{settingsRequests.push(settings);return{success:true}}};
 </script><script src="../../reading-desk.js"></script><script>
 (async()=>{
  const output=document.getElementById('results');let checks=0;const assert=(condition,message)=>{if(!condition)throw new Error(message);checks++};const wait=ms=>new Promise(r=>setTimeout(r,ms));
  await HkReadingDeskUI.open();assert(!!deskRoot,'shadow root created');assert(!document.getElementById('hk-reading-desk').shadowRoot,'closed shadow root');
+ let contextPanel=deskRoot.querySelector('.context-card');
+ const contextButton=deskRoot.querySelector('[aria-controls="article-context"]');
+ assert(contextPanel&&!contextPanel.hidden&&contextPanel.textContent.includes('Saved article context'),'saved context opens with the desk');
+ const contextHeader=contextPanel.querySelector('header');
+ contextHeader.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true}));
+ await wait(30);
+ const savedContext=all.hkReadingDesks[currentPage].cards.find(card=>card.type==='context');
+ assert(savedContext.x<innerWidth-contextPanel.offsetWidth-16,'context position persists through the shared move handler');
+ contextPanel.querySelector('.collapse-card').click();
+ assert(getComputedStyle(contextPanel.querySelector('.context-text')).display==='none','context collapses like a note');
+ contextPanel.querySelector('.collapse-card').click();
+ contextPanel.querySelector('header .icon-only').click();
+ assert(!contextPanel.isConnected,'context can be closed independently');
+ contextButton.click();contextPanel=deskRoot.querySelector('.context-card');
+ assert(contextPanel&&!contextPanel.hidden,'dock reopens context');
+ assert(HkReadingDeskUI.annotationState().contextRect.width>0,'annotation layout can avoid the open context');
  listeners.forEach(cb=>cb({hkReadingPreferences:{newValue:{fontSize:17}}},'local'));
  replyWithInitialPreferences({hkReadingPreferences:{fontSize:14}});
  await wait(10);assert(HkReadingDeskUI.preferences().fontSize===17,'initial preference read cannot overwrite a newer storage event');
  listeners.forEach(cb=>cb({hkReadingPreferences:{newValue:{fontSize:14}}},'local'));
- HkReadingDeskUI.onHighlight(storedHighlights[currentPage][0]);await wait(40);assert(deskRoot.querySelectorAll('.card').length===0,'ordinary highlighting does not create desk cards');
+ HkReadingDeskUI.onHighlight(storedHighlights[currentPage][0]);await wait(40);assert(deskRoot.querySelectorAll('.card:not(.context-card)').length===0,'ordinary highlighting does not create desk cards');
  const promptButton=[...deskRoot.querySelectorAll('.dock button')].find(b=>b.textContent.includes('copyPrompt'));assert(!!promptButton,'desk exposes direct copy prompt action');promptButton.click();await wait(10);assert(promptCopies===1,'prompt copies without opening sidebar');
  assert(!!deskRoot.querySelector('.ai-panel:not([hidden])'),'copy prompt exposes next steps in the desk');
  deskRoot.querySelector('.ai-open-chatgpt').click();await wait(10);assert(openedAI===1,'open AI is reachable without a reading tab');
  const reply=deskRoot.querySelector('.ai-reply');reply.value='AI article response';reply.dispatchEvent(new Event('input'));deskRoot.querySelector('.ai-apply').click();await wait(20);assert(appliedReplies===1,'reply applies within reading desk');assert(deskRoot.querySelector('.ai-result').textContent.includes('Article summary'),'desk displays returned summary');
  reply.value='invalid';reply.dispatchEvent(new Event('input'));deskRoot.querySelector('.ai-apply').click();await wait(20);assert(reply.value==='invalid','failed apply preserves pasted response');deskRoot.querySelector('.ai-panel-close').click();
 
- await HkReadingDeskUI.pin('one');assert(deskRoot.querySelectorAll('.card').length===1,'pin quote');
- const beforePinAgain=deskRoot.querySelectorAll('.card').length;await HkReadingDeskUI.pin('one');assert(deskRoot.querySelectorAll('.card').length===beforePinAgain,'locating a pinned excerpt does not duplicate it');assert(deskRoot.querySelector('.card').classList.contains('is-located'),'pinned excerpt is visibly located');
- const sameCard=deskRoot.querySelector('.card');assert(HkReadingDeskUI.locateExisting('one')===true,'source click locates an existing card');assert(deskRoot.querySelector('.card')===sameCard,'navigation does not recreate the note editor');
+ await HkReadingDeskUI.pin('one');assert(deskRoot.querySelectorAll('.card:not(.context-card)').length===1,'pin quote');
+ const beforePinAgain=deskRoot.querySelectorAll('.card:not(.context-card)').length;await HkReadingDeskUI.pin('one');assert(deskRoot.querySelectorAll('.card:not(.context-card)').length===beforePinAgain,'locating a pinned excerpt does not duplicate it');assert(deskRoot.querySelector('.card:not(.context-card)').classList.contains('is-located'),'pinned excerpt is visibly located');
+ const sameCard=deskRoot.querySelector('.card:not(.context-card)');assert(HkReadingDeskUI.locateExisting('one')===true,'source click locates an existing card');assert(deskRoot.querySelector('.card:not(.context-card)')===sameCard,'navigation does not recreate the note editor');
+ assert(HkReadingDeskUI.locateExisting('one',{x:0,y:260}),'a drop targets the existing pinned card');await wait(30);
+ assert(deskRoot.querySelector('.quote-card')===sameCard&&sameCard.getBoundingClientRect().x===8&&sameCard.getBoundingClientRect().y===260,'drop moves the same card and clamps a zero x at the desk edge');
+ assert(all.hkReadingDesks[currentPage].cards.find(c=>c.highlightId==='one').y===260,'the existing pinned position is saved');
+ const pinnedHeader=sameCard.querySelector('.head');pinnedHeader.setPointerCapture=()=>{};
+ const pinnedPointer=(type,x,y)=>pinnedHeader.dispatchEvent(new PointerEvent(type,{pointerId:7,button:0,clientX:x,clientY:y}));
+ pinnedPointer('pointerdown',30,270);pinnedPointer('pointermove',150,350);
+ assert(sameCard.getBoundingClientRect().x>8,'the pinned card previews the drag');
+ pinnedPointer('pointercancel',150,350);await wait(30);
+ assert(sameCard.getBoundingClientRect().x===8&&all.hkReadingDesks[currentPage].cards.find(c=>c.highlightId==='one').x===8,'cancelling a pinned drag restores the displayed position and keeps its saved position');
+ sameCard.querySelector('.collapse-card').click();await wait(30);
+ assert(all.hkReadingDesks[currentPage].cards.find(c=>c.highlightId==='one').y===260,'collapsing a card preserves its most recently saved position');
+ sameCard.querySelector('.collapse-card').click();await wait(30);
  assert(sameCard.querySelector('.note-preview')?.textContent==='Original note','thought opens as readable text');assert(sameCard.querySelector('textarea').hidden,'reading a thought does not focus an editor');sameCard.querySelector('.edit-thought').click();assert(!sameCard.querySelector('textarea').hidden,'editing is explicit');
  const quoteBody=sameCard.querySelector('.body');const noteBox=sameCard.querySelector('textarea');assert(quoteBody.getBoundingClientRect().bottom<=noteBox.getBoundingClientRect().top+1,'quote and thought do not overlap');
  assert(HkReadingDeskUI.locateExisting('not-pinned')===false,'unpinned source navigation does not create a new card');
 
  let field=deskRoot.querySelector('textarea');assert(field.value==='Original note','canonical highlight note loads');field.value='New thought';field.dispatchEvent(new Event('input'));await wait(450);assert(storedHighlights[currentPage][0].note==='New thought','quote note saved');deskRoot.querySelector('.edit-thought').click();assert(field.hidden,'done editing returns to reading mode');assert(deskRoot.querySelector('.note-preview').textContent==='New thought','reading view reflects saved edits');
  deskRoot.querySelector('.source').click();assert(focusCount===1,'source navigation uses bridge');
- deskRoot.querySelector('.dock button').click();assert(deskRoot.querySelectorAll('.card').length===2,'new note card');let note=deskRoot.querySelector('.note textarea');note.value='Independent thought';note.dispatchEvent(new Event('input'));await wait(450);assert(all.hkReadingDesks[currentPage].cards.some(c=>c.text==='Independent thought'),'free note auto saves');
+ const materials=[...deskRoot.querySelectorAll('.dock button')].find(button=>button.textContent.includes('materials'));
+ materials.click();
+ storedHighlights[currentPage][0].note='External note while the tray is open';
+ listeners.forEach(cb=>cb({[currentPage]:{}},'local'));await wait(280);
+ assert(deskRoot.querySelector('.quote-card .note-preview').textContent==='New thought','an external edit waits while the tray is in use');
+ materials.click();await wait(300);
+ assert(deskRoot.querySelector('.quote-card .note-preview').textContent==='External note while the tray is open','external changes are applied after the tray closes');
+ deskRoot.querySelector('.dock button').click();assert(deskRoot.querySelectorAll('.card:not(.context-card)').length===2,'new note card');let note=deskRoot.querySelector('.note textarea');note.value='Independent thought';note.dispatchEvent(new Event('input'));await wait(450);assert(all.hkReadingDesks[currentPage].cards.some(c=>c.text==='Independent thought'),'free note auto saves');
  note.blur();const card=deskRoot.querySelector('.note');const head=card.querySelector('header');head.focus();head.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));await wait(50);assert(all.hkReadingDesks[currentPage].cards.find(c=>c.type==='note').x>16,'keyboard movement persists');
  // Change route while the debounce is pending: the old page must get the text.
- note=deskRoot.querySelector('.note textarea');note.value='Written before navigation';note.dispatchEvent(new Event('input'));currentPage='https://example.com/b';HkReadingDeskUI.navigate();await wait(100);assert(all.hkReadingDesks['https://example.com/a'].cards.some(c=>c.text==='Written before navigation'),'navigation flush bound to original page');assert(deskRoot.querySelectorAll('.card').length===0,'new page has no old cards');
+ note=deskRoot.querySelector('.note textarea');note.value='Written before navigation';note.dispatchEvent(new Event('input'));currentPage='https://example.com/b';HkReadingDeskUI.navigate();await wait(100);assert(all.hkReadingDesks['https://example.com/a'].cards.some(c=>c.text==='Written before navigation'),'navigation flush bound to original page');assert(deskRoot.querySelectorAll('.card:not(.context-card)').length===0,'new page has no old cards');assert(!deskRoot.querySelector('.context-card'),'new page does not show stale context');
  currentPage='https://example.com/a';HkReadingDeskUI.navigate();await wait(100);assert(deskRoot.querySelector('.note textarea').value==='Written before navigation','reopen restores note');
  failNext=true;note=deskRoot.querySelector('.note textarea');note.value='Retain on failure';note.dispatchEvent(new Event('input'));await wait(450);assert(!deskRoot.querySelector('.retry').hidden,'save failure exposes retry');assert(note.value==='Retain on failure','failed save retains typed text');deskRoot.querySelector('.retry').click();await wait(80);assert(all.hkReadingDesks[currentPage].cards.some(c=>c.text==='Retain on failure'),'retry saves retained draft');
 
@@ -55,8 +101,8 @@ window.HkDeskBridge={restoreDeleted:async(source,undo)=>{await store.restoreDele
  const collapseButton=[...deskRoot.querySelectorAll('.dock button')].find(b=>b.textContent.includes('collapse'));
  collapseButton.click();
  assert(collapseButton.textContent.includes('expand'),'collapsed cards offer explicit expand action');
- assert([...deskRoot.querySelectorAll('.card')].every(c=>c.classList.contains('collapsed')),'all cards collapsed');
- collapseButton.click();assert([...deskRoot.querySelectorAll('.card')].every(c=>!c.classList.contains('collapsed')),'expand restores card contents');
+ assert([...deskRoot.querySelectorAll('.card:not(.context-card)')].every(c=>c.classList.contains('collapsed')),'all cards collapsed');
+ collapseButton.click();assert([...deskRoot.querySelectorAll('.card:not(.context-card)')].every(c=>!c.classList.contains('collapsed')),'expand restores card contents');
 
  const freeNote=deskRoot.querySelector('.note');const beforeDelete=deskRoot.querySelectorAll('.note').length;
  window.confirm=()=>false;freeNote.querySelector('.head button:last-child').click();
@@ -71,17 +117,17 @@ window.HkDeskBridge={restoreDeleted:async(source,undo)=>{await store.restoreDele
  const beforePanel=HkReadingDeskUI.annotationState().obstacles.length;[...deskRoot.querySelectorAll('.dock button')].find(b=>b.textContent.includes('materials')).click();assert(HkReadingDeskUI.annotationState().obstacles.length>beforePanel,'open highlight tray is an annotation obstacle');[...deskRoot.querySelectorAll('.dock button')].find(b=>b.textContent.includes('pasteReply')).click();assert(HkReadingDeskUI.annotationState().obstacles.length>beforePanel,'open AI panel is an annotation obstacle');
 
  aiPanelClose=deskRoot.querySelector('.ai-panel-close');if(aiPanelClose)aiPanelClose.click();[...deskRoot.querySelectorAll('.dock button')].find(b=>b.textContent.includes('materials')).click();
- const countBeforeJump=deskRoot.querySelectorAll('.card').length;const focusBefore=focusCount;deskRoot.querySelector('.tray-source').click();assert(focusCount===focusBefore+1,'highlight list text jumps to the source paragraph');assert(deskRoot.querySelectorAll('.card').length===countBeforeJump,'source navigation does not pin a card');assert(deskRoot.querySelector('.tray').hidden,'source navigation dismisses the list');
+ const countBeforeJump=deskRoot.querySelectorAll('.card:not(.context-card)').length;const focusBefore=focusCount;deskRoot.querySelector('.tray-source').click();assert(focusCount===focusBefore+1,'highlight list text jumps to the source paragraph');assert(deskRoot.querySelectorAll('.card:not(.context-card)').length===countBeforeJump,'source navigation does not pin a card');assert(deskRoot.querySelector('.tray').hidden,'source navigation dismisses the list');
 
  storedHighlights[currentPage].push({id:'overlap',text:'Another source',note:'A second thought with several lines of text. '.repeat(8),url:currentPage});await HkReadingDeskUI.pin('overlap',{x:pinnedX,y:120});
- const visibleRects=[...deskRoot.querySelectorAll('.card')].filter(node=>!node.hidden).map(node=>node.getBoundingClientRect());
+ const visibleRects=[...deskRoot.querySelectorAll('.card:not(.context-card)')].filter(node=>!node.hidden).map(node=>node.getBoundingClientRect());
  assert(visibleRects.every((a,i)=>visibleRects.every((b,j)=>i===j||a.right<=b.left||b.right<=a.left||a.bottom<=b.top||b.bottom<=a.top)),'pinned note boxes do not overlap');
  assert(getComputedStyle(deskRoot.querySelector('.quote-card .note-preview')).fontSize==='14px','long thoughts use steady reading typography');
  assert(!getComputedStyle(deskRoot.querySelector('.quote-card')).backgroundColor.startsWith('rgba'),'pinned notes have opaque paper backgrounds');
 
- deskRoot.querySelector('.quote-card .edit-thought').click();const editRects=[...deskRoot.querySelectorAll('.card')].filter(node=>!node.hidden).map(node=>node.getBoundingClientRect());assert(editRects.every((a,i)=>editRects.every((b,j)=>i===j||a.right<=b.left||b.right<=a.left||a.bottom<=b.top||b.bottom<=a.top)),'editing preserves non-overlapping note placement');deskRoot.querySelector('.quote-card .edit-thought').click();
+ deskRoot.querySelector('.quote-card .edit-thought').click();const editRects=[...deskRoot.querySelectorAll('.card:not(.context-card)')].filter(node=>!node.hidden).map(node=>node.getBoundingClientRect());assert(editRects.every((a,i)=>editRects.every((b,j)=>i===j||a.right<=b.left||b.right<=a.left||a.bottom<=b.top||b.bottom<=a.top)),'editing preserves non-overlapping note placement');deskRoot.querySelector('.quote-card .edit-thought').click();
 
- const moved=deskRoot.querySelector('.quote-card .head');for(let i=0;i<8;i++)moved.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true}));await wait(50);const keyboardRects=[...deskRoot.querySelectorAll('.card')].filter(node=>!node.hidden).map(node=>node.getBoundingClientRect());assert(keyboardRects.every((a,i)=>keyboardRects.every((b,j)=>i===j||a.right<=b.left||b.right<=a.left||a.bottom<=b.top||b.bottom<=a.top)),'keyboard movement also avoids overlap');
+ const moved=deskRoot.querySelector('.quote-card .head');for(let i=0;i<8;i++)moved.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true}));await wait(50);const keyboardRects=[...deskRoot.querySelectorAll('.card:not(.context-card)')].filter(node=>!node.hidden).map(node=>node.getBoundingClientRect());assert(keyboardRects.every((a,i)=>keyboardRects.every((b,j)=>i===j||a.right<=b.left||b.right<=a.left||a.bottom<=b.top||b.bottom<=a.top)),'keyboard movement also avoids overlap');
  Object.defineProperty(window,'innerWidth',{configurable:true,value:375});Object.defineProperty(window,'innerHeight',{configurable:true,value:667});
  for(let i=0;i<12;i++)all.hkReadingDesks[currentPage]=HkReadingDesk.patch(all.hkReadingDesks[currentPage],{type:'upsert',card:{id:'overflow:'+i,type:'note',text:'Free thought '+i,x:16,y:80}});
  await HkReadingDeskUI.open();const hiddenNote=[...deskRoot.querySelectorAll('.note')].find(node=>node.hidden);assert(!!hiddenNote,'overflow fixture contains a hidden free note');[...deskRoot.querySelectorAll('.dock button')].find(b=>b.textContent.includes('materials')).click();const recover=[...deskRoot.querySelectorAll('.note-tray-item')].find(button=>button.dataset.cardId===hiddenNote.dataset.cardId);assert(!!recover,'hidden free notes remain reachable from the tray');recover.click();assert(!hiddenNote.hidden&&!hiddenNote.classList.contains('layout-collapsed'),'locating an overflow free note restores its contents');
@@ -123,6 +169,54 @@ window.HkDeskBridge={restoreDeleted:async(source,undo)=>{await store.restoreDele
  currentPage='https://example.com/b';HkReadingDeskUI.navigate();await wait(20);
  finishCopy();await wait(20);
  assert(deskRoot.querySelector('.ai-panel').hidden,'finishing an old prompt cannot open the AI flow on a new article');
+
+ const articleA='https://example.com/a',articleB='https://example.com/b';
+ const gate=()=>{let entered,release;const started=new Promise(resolve=>{entered=resolve;}),waitForRelease=new Promise(resolve=>{release=resolve;});return {entered,release,started,waitForRelease};};
+ const originalRead=HkDeskBridge.highlights;
+ const holdReadingA=()=>{const hold=gate();HkDeskBridge.highlights=async source=>{
+   const entries=await originalRead(source);
+   if(source===articleA){hold.entered();await hold.waitForRelease;}
+   return entries;
+ };return hold;};
+ storedHighlights[articleA]=[{id:'route',text:'Correct A quote',url:articleA}];
+ storedHighlights[articleB]=[{id:'route',text:'Unrelated B quote',url:articleB}];
+ runtimeListener({type:'TOGGLE_READING_DESK'},{},()=>{});
+ currentPage=articleA;
+ let hold=holdReadingA();const delayedPin=HkReadingDeskUI.pin('route');await hold.started;
+ currentPage=articleB;HkReadingDeskUI.navigate();await wait(45);
+ hold.release();await delayedPin;
+ assert(!all.hkReadingDesks[articleB]?.cards.some(card=>card.highlightId==='route'),'opening A to pin cannot select a reused ID on B');
+ HkDeskBridge.highlights=originalRead;currentPage=articleA;await HkReadingDeskUI.open();
+
+ hold=gate();beforePin=async()=>{hold.entered();await hold.waitForRelease;};
+ const deletedBeforePin=HkReadingDeskUI.pin('route').then(()=>false,error=>error.message==='missingSource');
+ await hold.started;await HkDeskBridge.deleteHighlights(articleA,['route']);hold.release();
+ assert(await deletedBeforePin,'a deleted excerpt cannot be pinned from a stale UI');
+ assert(!all.hkReadingDesks[articleA]?.cards.some(card=>card.highlightId==='route'),'the worker keeps a deleted excerpt unpinned');
+ beforePin=null;
+
+ storedHighlights[articleA]=[{id:'route',text:'Correct A quote',url:articleA}];
+ await HkReadingDeskUI.open();hold=holdReadingA();
+ [...deskRoot.querySelectorAll('.dock button')].find(button=>button.textContent.includes('pasteReply')).click();
+ deskRoot.querySelector('.ai-reply').value='Reply for A';deskRoot.querySelector('.ai-apply').click();await hold.started;
+ currentPage=articleB;HkReadingDeskUI.navigate();await wait(45);materials.click();
+ hold.release();await wait(45);
+ assert(deskRoot.querySelector('.tray-source').textContent==='Unrelated B quote','a delayed post-reply update keeps the new article materials');
+ HkDeskBridge.highlights=originalRead;currentPage=articleA;await HkReadingDeskUI.open();
+
+ materials.click();hold=holdReadingA();deskRoot.querySelector('.tray-delete').click();await hold.started;
+ currentPage=articleB;HkReadingDeskUI.navigate();await wait(45);
+ hold.release();await wait(45);
+ assert(deskRoot.querySelector('.tray').hidden,'deleting in A cannot reopen the materials tray in B');
+ assert(!deskRoot.querySelector('.undo-bar').hidden,'a successful deletion retains its source-bound undo after navigation');
+ HkDeskBridge.highlights=originalRead;currentPage=articleA;
+ storedHighlights[articleA]=[{id:'stale',text:'Excerpt removed in another tab',url:articleA}];
+ await HkReadingDeskUI.open();await HkReadingDeskUI.pin('stale');
+ const staleCard=deskRoot.querySelector('.quote-card');
+ await HkDeskBridge.deleteHighlights(articleA,['stale']);
+ staleCard.querySelector('.collapse-card').click();await wait(45);
+ assert(!all.hkReadingDesks[articleA].cards.some(card=>card.highlightId==='stale'),'trying to collapse a stale pin cannot recreate the deleted card');
+ assert(!staleCard.isConnected,'the stale pin is removed after the worker rejects the update');
  output.textContent='PASS '+checks+' browser integration checks';
 })().catch(error=>{document.getElementById('results').textContent='FAIL '+error.stack;});
 </script></body></html>

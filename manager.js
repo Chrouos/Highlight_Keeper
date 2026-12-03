@@ -323,6 +323,7 @@ const fetchAllPages = async () => {
       );
       const updatedAt = Math.max(
         latest,
+        Number(meta[url]?.updatedAt) || 0,
         Number(notes[url]?.generatedAt) || 0,
         Number(mindmaps[url]?.generatedAt) || 0,
         Number(personalNotes[url]?.updatedAt) || 0,
@@ -2210,10 +2211,10 @@ const describeGithubError = (status, errorText) => {
 };
 
 // commit 共用 share-link.js；失敗時換成筆記總覽的多語系說明。
-const commitFilesToGithub = async (settings, files, commitMessage) => {
+const commitFilesToGithub = async (settings, files, commitMessage, options) => {
   if (!buildRepoApiBase(settings.repo)) throw new Error(t("manager.errRepoInvalid"));
   try {
-    await window.HkShareLink.commitFilesToGithub(settings, files, commitMessage);
+    await window.HkShareLink.commitFilesToGithub(settings, files, commitMessage, options);
   } catch (error) {
     if (window.HkShareLink.isEmptyRepoError(error)) {
       error.message = t("manager.syncRepoEmpty");
@@ -2236,16 +2237,18 @@ const joinPath = (dir, rel) => (dir ? `${dir}/${rel}` : rel);
 const buildCategorizedFiles = (settings, payload) =>
   window.HkAutoSync.buildCategorizedFiles(settings, payload);
 
-const fetchGithubBackupContent = async (settings, overridePath) => {
+const fetchGithubBackupContent = async (settings, overridePath, ref) => {
   const repoBase = buildRepoApiBase(settings.repo);
   if (!repoBase) throw new Error(t("manager.errRepoInvalid"));
   const encodedPath = buildContentPath(overridePath || settings.path);
   const url = `${repoBase}/contents/${encodedPath}?ref=${encodeURIComponent(
-    settings.branch
+    ref ?? settings.branch
   )}`;
   const response = await fetch(url, { headers: githubHeaders(settings.token) });
   if (response.status === 404) {
-    throw new Error(t("manager.errGithubNotFound"));
+    const error = new Error(t("manager.errGithubNotFound"));
+    error.code = "backup-not-found";
+    throw error;
   }
   if (!response.ok) {
     const errorText = await response.text();
@@ -2258,7 +2261,7 @@ const fetchGithubBackupContent = async (settings, overridePath) => {
   if (json?.content) {
     return decodeBase64ToText(json.content);
   }
-  if (json?.download_url) {
+  if (!ref && json?.download_url) {
     const rawResponse = await fetch(json.download_url, {
       headers: githubHeaders(settings.token),
     });
@@ -2269,7 +2272,7 @@ const fetchGithubBackupContent = async (settings, overridePath) => {
     return await rawResponse.text();
   }
   if (json?.sha) {
-    const blobResponse = await fetch(`${repoBase}/git/blobs/${json.sha}`, {
+    const blobResponse = await fetch(`${repoBase}/git/blobs/${encodeURIComponent(json.sha)}`, {
       headers: githubHeaders(settings.token),
     });
     if (!blobResponse.ok) {
@@ -2283,6 +2286,32 @@ const fetchGithubBackupContent = async (settings, overridePath) => {
     return decodeBase64ToText(blob.content);
   }
   throw new Error(t("manager.errGithubEmpty"));
+};
+
+const readGithubUploadBase = async (settings) => {
+  const repoBase = buildRepoApiBase(settings.repo);
+  if (!repoBase) throw new Error(t("manager.errRepoInvalid"));
+  let branch;
+  try {
+    branch = await window.HkShareLink.githubApiRequest(repoBase, `/git/ref/heads/${encodeURIComponent(settings.branch)}`, settings.token);
+  } catch (error) {
+    if (error?.status === 404) return { parentSha: null, remotePages: [] };
+    throw error;
+  }
+  const parentSha = branch?.object?.sha;
+  if (typeof parentSha !== "string" || !parentSha) throw new Error(t("manager.errGithubBackupInvalid"));
+  let remoteText;
+  try {
+    remoteText = await fetchGithubBackupContent(settings, undefined, parentSha);
+  } catch (error) {
+    if (error?.code === "backup-not-found") return { parentSha, remotePages: [] };
+    throw error;
+  }
+  try {
+    return { parentSha, remotePages: window.HkAutoSync.parseRemotePages(remoteText) };
+  } catch (_error) {
+    throw new Error(t("manager.errGithubBackupInvalid"));
+  }
 };
 
 const uploadHighlightsToGithub = async () => {
@@ -2303,14 +2332,8 @@ const uploadHighlightsToGithub = async () => {
 
     // 先看遠端現況：若遠端有本機沒有的頁面（多半是另一台裝置存的），
     // 盲目上傳會把它們洗掉 → 讓使用者選「合併／覆蓋／取消」。
-    let remotePages = null;
-    try {
-      const remoteText = await fetchGithubBackupContent(settings);
-      remotePages = parseGithubBackupPayload(remoteText);
-    } catch (_e) {
-      remotePages = null; // 遠端不存在或空 → 首次上傳，無衝突
-    }
-    if (remotePages && remotePages.length) {
+    const { parentSha, remotePages } = await readGithubUploadBase(settings);
+    if (remotePages.length) {
       const localUrls = new Set(payload.pages.map((p) => p.url));
       const remoteOnly = remotePages.filter((p) => !localUrls.has(p.url));
       if (remoteOnly.length) {
@@ -2348,7 +2371,8 @@ const uploadHighlightsToGithub = async () => {
     await commitFilesToGithub(
       settings,
       files,
-      `backup: highlight-keeper（${index.categories.length} 類 / ${index.totalPages} 頁）`
+      `backup: highlight-keeper（${index.categories.length} 類 / ${index.totalPages} 頁）`,
+      { parentSha }
     );
     setGithubStatus(
       t("manager.statusUploadedCategorized", {
@@ -2562,10 +2586,10 @@ const autoSyncStatusText = (syncState) => {
     .join(" · ");
 };
 
-const resolveAutoSyncConflicts = async (choices) => {
+const resolveAutoSyncConflicts = async (choices, target) => {
   autoSyncConflictsEl.querySelectorAll("button").forEach((btn) => { btn.disabled = true; });
   try {
-    await chrome.runtime.sendMessage({ type: "HK_SYNC_RESOLVE", choices });
+    await chrome.runtime.sendMessage({ type: "HK_SYNC_RESOLVE", choices, target });
     await refreshManager();
   } catch (error) {
     if (autoSyncStatusEl) autoSyncStatusEl.textContent = t("manager.syncFailed", { error: error?.message || "" });
@@ -2582,7 +2606,7 @@ const makeConflictButton = (label, onClick) => {
   return button;
 };
 
-const renderAutoSyncConflicts = (conflicts) => {
+const renderAutoSyncConflicts = (conflicts, target) => {
   autoSyncConflictsEl.replaceChildren();
   autoSyncConflictsEl.hidden = !conflicts.length;
   if (!conflicts.length) return;
@@ -2600,7 +2624,7 @@ const renderAutoSyncConflicts = (conflicts) => {
         confirmLabel: t("manager.syncAllLocal"),
         cancelLabel: t("manager.btnCancel"),
       });
-      if (ok) resolveAutoSyncConflicts(choose("local"));
+      if (ok) resolveAutoSyncConflicts(choose("local"), target);
     }),
     makeConflictButton(t("manager.syncAllRemote"), async () => {
       const ok = await openConfirmDialog({
@@ -2609,7 +2633,7 @@ const renderAutoSyncConflicts = (conflicts) => {
         confirmLabel: t("manager.syncAllRemote"),
         cancelLabel: t("manager.btnCancel"),
       });
-      if (ok) resolveAutoSyncConflicts(choose("remote"));
+      if (ok) resolveAutoSyncConflicts(choose("remote"), target);
     })
   );
   autoSyncConflictsEl.appendChild(head);
@@ -2628,8 +2652,8 @@ const renderAutoSyncConflicts = (conflicts) => {
     info.append(name, kind);
     row.append(
       info,
-      makeConflictButton(t("manager.syncUseLocal"), () => resolveAutoSyncConflicts({ [item.url]: "local" })),
-      makeConflictButton(t("manager.syncUseRemote"), () => resolveAutoSyncConflicts({ [item.url]: "remote" }))
+      makeConflictButton(t("manager.syncUseLocal"), () => resolveAutoSyncConflicts({ [item.url]: "local" }, target)),
+      makeConflictButton(t("manager.syncUseRemote"), () => resolveAutoSyncConflicts({ [item.url]: "remote" }, target))
     );
     autoSyncConflictsEl.appendChild(row);
   });
@@ -2644,7 +2668,7 @@ const renderAutoSyncState = async () => {
     "is-error",
     syncState.status === "error" && syncState.errorCode !== "remote-moved"
   );
-  renderAutoSyncConflicts(syncState.conflicts || []);
+  renderAutoSyncConflicts(syncState.conflicts || [], syncState.target);
 };
 
 const runAutoSyncNow = async () => {
@@ -2699,7 +2723,7 @@ const initAutoSyncUi = () => {
     runAutoSyncNow();
   });
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === "local" && changes[STATE_KEY]) renderAutoSyncState();
+    if (area === "local" && (changes[STATE_KEY] || changes[GITHUB_SETTINGS_KEY])) renderAutoSyncState();
   });
   window.HkI18n?.onLangChange?.(renderAutoSyncState);
   renderAutoSyncState();
@@ -2729,9 +2753,8 @@ const downloadHighlightsFromGithub = async () => {
 
 // 讀 GitHub 上的 index.json（分類索引）。沒有就回 null（代表還沒上傳過分類版）。
 const fetchGithubIndex = async (settings) => {
-  const dir = githubDir(settings.path);
   try {
-    const text = await fetchGithubBackupContent(settings, joinPath(dir, "index.json"));
+    const text = await fetchGithubBackupContent(settings, window.HkAutoSync.categoryIndexPath(settings.path));
     const parsed = JSON.parse(text);
     if (Array.isArray(parsed?.categories)) return parsed;
   } catch (_e) {

@@ -72,12 +72,16 @@ const state = {
   readingDesk: {cards:[]},
   noteDirty: false,
   noteTimer: 0,
+  noteRevision: 0,
+  noteWrites: new Map(),
+  tagDrafts: new Map(),
   loadToken: 0,
   activeTab: "context",
   mainView: "page",
   preferredView: "page",
   renderedPageHighlights: "",
-  applying: false,
+  guideRequests: new Map(),
+  get applying() { return this.guideRequests.has(this.pageKey); },
 };
 
 const isAIWebsite = (url) => {
@@ -106,39 +110,49 @@ const setNoteStatus = (key) => {
 
 const wait = (ms) => new Promise((resolve) => window.setTimeout(resolve, ms));
 
+const tabConnections = new Map();
+const missingTabReceiver = (error) => /receiving end does not exist/i.test(error?.message || "");
 const sendToTab = async (tabId, message) => {
   try {
     return await chrome.tabs.sendMessage(tabId, message);
   } catch (firstError) {
+    if (!missingTabReceiver(firstError)) throw firstError;
     const tab = await chrome.tabs.get(tabId).catch(() => null);
     if (!tab?.url || !/^https?:/i.test(tab.url)) throw firstError;
-    // 頁面還在載入時內容腳本會自己注入；載入完成後 onUpdated 會再讀一次。
-    if (tab.status === "loading") throw firstError;
-    // 重新整理的瞬間分頁可能還標示 complete：先等一下再試，真的沒有內容腳本才注入。
+    // 等待瀏覽器在 document_idle 自動注入。
     await wait(300);
+    const latest = await chrome.tabs.get(tabId).catch(() => null);
+    if (latest?.url !== tab.url) throw firstError;
     const retried = await chrome.tabs.sendMessage(tabId, message).then(
       (response) => ({ response }),
-      () => null
+      (error) => {
+        if (!missingTabReceiver(error)) throw error;
+        return null;
+      }
     );
     if (retried) return retried.response;
-    const latest = await chrome.tabs.get(tabId).catch(() => null);
     if (latest?.status !== "complete") throw firstError;
-    await chrome.scripting.executeScript({
-      target: { tabId },
-      files: ["shared.js", "parsers.js", "i18n.js", "highlightDom.js", "contentScript.js", "reading-desk-model.js", "reading-margin-layout.js", "reading-annotations.js", "reading-desk.js"],
-    });
-    await wait(180);
+    let connection = tabConnections.get(tabId);
+    if (!connection) {
+      const { js, css } = chrome.runtime.getManifest().content_scripts[0];
+      const target = { tabId };
+      connection = (async () => {
+        await chrome.scripting.insertCSS({ target, files: css });
+        await chrome.scripting.executeScript({ target, files: js });
+      })().finally(() => tabConnections.delete(tabId));
+      tabConnections.set(tabId, connection);
+    }
+    await connection;
     return chrome.tabs.sendMessage(tabId, message);
   }
 };
 
-const saveNote = async (pageKey, text) => {
+const saveNote = async (pageKey, text, title) => {
   if (!pageKey) return;
   const stored = await chrome.storage.local.get([PERSONAL_NOTES_KEY, PAGE_META_KEY]);
   const notes = { ...(stored[PERSONAL_NOTES_KEY] || {}) };
   notes[pageKey] = { text, updatedAt: Date.now() };
   const updates = { [PERSONAL_NOTES_KEY]: notes };
-  const title = state.pageKey === pageKey ? state.page?.title : "";
   if (title && !stored[PAGE_META_KEY]?.[pageKey]?.title) {
     updates[PAGE_META_KEY] = {
       ...(stored[PAGE_META_KEY] || {}),
@@ -148,21 +162,39 @@ const saveNote = async (pageKey, text) => {
   await chrome.storage.local.set(updates);
 };
 
+let noteWriteQueue = Promise.resolve();
+const enqueueNoteWrite = (operation) => {
+  const write = noteWriteQueue.then(operation);
+  noteWriteQueue = write.catch(() => {});
+  return write;
+};
 const flushNote = async () => {
   if (state.noteTimer) window.clearTimeout(state.noteTimer);
   state.noteTimer = 0;
-  if (!state.noteDirty || !state.pageKey) return;
   const pageKey = state.pageKey;
+  if (!state.noteDirty || !pageKey) {
+    await state.noteWrites.get(pageKey)?.catch(() => {});
+    return;
+  }
   const text = els.personalNote.value;
+  const title = state.page?.title;
+  const revision = state.noteRevision;
   state.noteDirty = false;
   setNoteStatus("sidebar.notesSaving");
+  const write = enqueueNoteWrite(() => saveNote(pageKey, text, title));
+  state.noteWrites.set(pageKey, write);
+  const isCurrent = () => state.pageKey === pageKey && state.noteRevision === revision && state.noteWrites.get(pageKey) === write;
   try {
-    await saveNote(pageKey, text);
-    if (state.pageKey === pageKey) setNoteStatus("sidebar.notesSaved");
+    await write;
+    if (isCurrent() && !state.noteDirty) setNoteStatus("sidebar.notesSaved");
   } catch (error) {
     console.debug("儲存個人筆記失敗", error);
-    state.noteDirty = state.pageKey === pageKey;
-    if (state.noteDirty) setNoteStatus("sidebar.notesUnsaved");
+    if (isCurrent()) {
+      state.noteDirty = true;
+      setNoteStatus("sidebar.notesUnsaved");
+    }
+  } finally {
+    if (state.noteWrites.get(pageKey) === write) state.noteWrites.delete(pageKey);
   }
 };
 
@@ -276,16 +308,15 @@ const changePageHighlight = async (id, changes) => {
   if (state.pageKey === pageKey) await loadActiveTab();
 };
 
-const savePageTags = async (tags) => {
-  const result = await sendToTab(state.tabId, { type: "SET_PAGE_TAGS", pageKey: state.pageKey, tags });
+const savePageTags = async (tags, { tabId, pageKey } = state) => {
+  const result = await sendToTab(tabId, { type: "SET_PAGE_TAGS", pageKey, tags });
   if (!result?.success) throw new Error(result?.error || t("sidebar.settingsError"));
 };
 
-const importPageHighlights = async (text) => {
-  const pageKey = state.pageKey;
-  const result = await sendToTab(state.tabId, { type: "IMPORT_PAGE_HIGHLIGHTS", pageKey, text });
+const importPageHighlights = async (text, { tabId, pageKey } = state) => {
+  const result = await sendToTab(tabId, { type: "IMPORT_PAGE_HIGHLIGHTS", pageKey, text });
   if (!result?.success) throw new Error(result?.error || t("ai.errImportFailed"));
-  if (state.pageKey === pageKey) await loadActiveTab();
+  if (state.tabId === tabId && state.pageKey === pageKey) await loadActiveTab();
   return result;
 };
 
@@ -527,8 +558,12 @@ const loadActiveTab = async () => {
       ? await chrome.tabs.get(saved.hkReadingGuideSourceTabId).catch(() => null) : null;
   }
   if(token!==state.loadToken)return;
-  await flushNote();
-  if (token !== state.loadToken) return;
+  let flushedRevision;
+  do {
+    flushedRevision = state.noteRevision;
+    await flushNote();
+    if (token !== state.loadToken) return;
+  } while (state.noteDirty && flushedRevision !== state.noteRevision);
   if (state.tabId !== tab?.id) els.response.value = "";
   // 切回同一頁或重新整理：先留著畫面，資料回來再更新，不閃白也不擋按鈕。
   const samePage = Boolean(state.page) && state.tabId === tab?.id && state.loadedUrl === tab?.url;
@@ -565,6 +600,7 @@ const loadActiveTab = async () => {
     if (previousPageKey && previousPageKey !== response.data.url) els.response.value = "";
     state.page = response.data;
     state.pageKey = response.data.url;
+    const noteRevision = state.noteRevision;
     const [stored, promptInfo] = await Promise.all([
       chrome.storage.local.get([GENERATED_NOTES_KEY, PERSONAL_NOTES_KEY, MINDMAP_KEY, PAGE_META_KEY, "hkReadingDesks"]),
       sendToTab(tab.id, { type: "BUILD_READING_GUIDE_PROMPT" }).catch(() => null),
@@ -575,12 +611,13 @@ const loadActiveTab = async () => {
     const generated = stored[GENERATED_NOTES_KEY]?.[state.pageKey] || {};
     const personal = stored[PERSONAL_NOTES_KEY]?.[state.pageKey] || {};
     state.context = generated.context || generated.note || "";
-    els.pageTags.value = (stored[PAGE_META_KEY]?.[state.pageKey]?.tags || []).join(", ");
+    const savedTags = stored[PAGE_META_KEY]?.[state.pageKey]?.tags;
+    els.pageTags.value = state.tagDrafts?.get(state.pageKey) ?? (Array.isArray(savedTags) ? savedTags.join(", ") : "");
     state.guideTerms = generated.guideTerms || generated.unlocatedTerms || [];
     state.guideHighlights = generated.guideHighlights || generated.unlocatedHighlights || [];
     state.mindmapOutline = stored[MINDMAP_KEY]?.[state.pageKey]?.outline || "";
     // 載入途中又打了字就不覆蓋，等下一次自動儲存。
-    if (!state.noteDirty) {
+    if (!state.noteDirty && !state.noteWrites?.has(state.pageKey) && noteRevision === state.noteRevision) {
       state.noteText = personal.text || "";
       els.personalNote.value = state.noteText;
     }
@@ -623,13 +660,26 @@ const scheduleHighlightsRefresh = () => {
   highlightsRefreshTimer = window.setTimeout(refreshHighlights, 100);
 };
 
-const applyGuideResponse = async (text) => {
-  if (!state.tabId || !text || state.applying) return;
-  const request = { tabId: state.tabId, pageKey: state.pageKey, loadToken: state.loadToken, provider: state.provider };
-  const isCurrent = () => request.tabId === state.tabId && request.pageKey === state.pageKey && request.loadToken === state.loadToken;
-  state.applying = true;
+const beginGuideRequest = () => {
+  const { tabId, pageKey, provider } = state;
+  if (tabId == null || !pageKey || state.applying) return null;
+  const request = { tabId, pageKey, provider };
+  state.guideRequests.set(pageKey, request);
   render();
   setStatus(t("sidebar.generating"));
+  return request;
+};
+const isGuideSource = request => request.tabId === state.tabId && request.pageKey === state.pageKey;
+const finishGuideRequest = (request) => {
+  if (state.guideRequests.get(request.pageKey) !== request) return;
+  state.guideRequests.delete(request.pageKey);
+  if (state.pageKey === request.pageKey) render();
+};
+
+const applyGuideResponse = async (text) => {
+  if (!text) return;
+  const request = beginGuideRequest();
+  if (!request) return;
   try {
     const result = await sendToTab(request.tabId, {
       type: "APPLY_READING_GUIDE_RESPONSE",
@@ -637,19 +687,19 @@ const applyGuideResponse = async (text) => {
       provider: request.provider,
       pageKey: request.pageKey,
     });
-    if (!isCurrent()) return;
+    if (!isGuideSource(request)) return;
     if (!result?.success) throw new Error(result?.error || t("sidebar.parseError"));
     if (els.response.value.trim() === text.trim()) els.response.value = "";
     if (result.shared) {
       // 別人分享的筆記 Markdown：內容已寫入 storage，整頁重讀最單純。
-      state.applying = false;
+      finishGuideRequest(request);
       await loadActiveTab();
-      setStatus(result.summary);
+      if (isGuideSource(request) && !state.applying) setStatus(result.summary);
       return;
     }
     const refreshed = await sendToTab(request.tabId, { type: "GET_PAGE_HIGHLIGHTS" }).catch(() => null);
-    if (!isCurrent()) return;
-    if (refreshed?.success) state.page = refreshed.data;
+    if (!isGuideSource(request)) return;
+    if (refreshed?.success && refreshed.data?.url === request.pageKey) state.page = refreshed.data;
     state.context = result.context || state.context;
     state.guideTerms = result.terms || [];
     state.guideHighlights = result.highlights || [];
@@ -657,24 +707,19 @@ const applyGuideResponse = async (text) => {
     render();
     setStatus(guideStatus(result));
   } catch (error) {
-    if (!isCurrent()) return;
+    if (!isGuideSource(request)) return;
     setStatus(error?.message || t("sidebar.parseError"), true);
   } finally {
-    state.applying = false;
-    render();
+    finishGuideRequest(request);
   }
 };
 
 const generateGuide = async () => {
-  if (!state.tabId || state.applying) return;
-  const request = { tabId: state.tabId, pageKey: state.pageKey, loadToken: state.loadToken, provider: state.provider };
-  const isCurrent = () => request.tabId === state.tabId && request.pageKey === state.pageKey && request.loadToken === state.loadToken;
-  state.applying = true;
-  render();
-  setStatus(t("sidebar.generating"));
+  const request = beginGuideRequest();
+  if (!request) return;
   try {
     const result = await sendToTab(request.tabId, { type: "GENERATE_READING_GUIDE", pageKey: request.pageKey });
-    if (!isCurrent()) return;
+    if (!isGuideSource(request)) return;
     if (result?.manual) {
       state.provider = result.provider || "chatgpt";
       render();
@@ -683,8 +728,8 @@ const generateGuide = async () => {
     }
     if (!result?.success) throw new Error(result?.error || t("sidebar.generateError"));
     const refreshed = await sendToTab(request.tabId, { type: "GET_PAGE_HIGHLIGHTS" }).catch(() => null);
-    if (!isCurrent()) return;
-    if (refreshed?.success) state.page = refreshed.data;
+    if (!isGuideSource(request)) return;
+    if (refreshed?.success && refreshed.data?.url === request.pageKey) state.page = refreshed.data;
     state.context = result.context || state.context;
     state.guideTerms = result.terms || [];
     state.guideHighlights = result.highlights || [];
@@ -692,11 +737,10 @@ const generateGuide = async () => {
     render();
     setStatus(guideStatus(result));
   } catch (error) {
-    if (!isCurrent()) return;
+    if (!isGuideSource(request)) return;
     setStatus(error?.message || t("sidebar.generateError"), true);
   } finally {
-    state.applying = false;
-    render();
+    finishGuideRequest(request);
   }
 };
 
@@ -735,19 +779,31 @@ const deletePageNotes = async () => {
     return;
   }
   disarmDelete();
+  const { tabId, pageKey } = state;
+  const isCurrent = () => state.tabId === tabId && state.pageKey === pageKey;
   // 待存的個人筆記要先取消，否則刪完又被自動儲存寫回來。
   window.clearTimeout(state.noteTimer);
   state.noteTimer = 0;
+  const hadDraft = state.noteDirty || state.noteWrites.has(pageKey);
   state.noteDirty = false;
+  const revision = ++state.noteRevision;
   try {
-    const result = await sendToTab(state.tabId, { type: "DELETE_PAGE_NOTES", pageKey: state.pageKey });
+    const result = await enqueueNoteWrite(() => sendToTab(tabId, { type: "DELETE_PAGE_NOTES", pageKey }));
     if (!result?.success) throw new Error(result?.error);
+    if (!isCurrent()) return;
     els.response.value = "";
     await loadActiveTab();
+    if (!isCurrent()) return;
     els.aiControls.open = true;
     els.moreTools.open = false;
     setStatus(t("sidebar.pageNotesDeleted"));
   } catch (error) {
+    if (!isCurrent()) return;
+    if (hadDraft && state.noteRevision === revision) {
+      state.noteDirty = true;
+      setNoteStatus("sidebar.notesUnsaved");
+      state.noteTimer = window.setTimeout(flushNote, 450);
+    }
     setStatus(error?.message || t("sidebar.deleteError"), true);
   }
 };
@@ -757,6 +813,8 @@ const deletePageNotes = async () => {
 const collectPageEntry = async () => {
   const key = state.pageKey;
   if (!key) throw new Error(t("popup.errNoTabSimple"));
+  const title = state.page?.title || "";
+  const draft = state.noteDirty || state.noteWrites.has(key) ? els.personalNote.value : undefined;
   const stored = await chrome.storage.local.get([
     key, PAGE_META_KEY, GENERATED_NOTES_KEY, MINDMAP_KEY, PERSONAL_NOTES_KEY, "hkReadingDesks",
   ]);
@@ -764,11 +822,11 @@ const collectPageEntry = async () => {
   const meta = stored[PAGE_META_KEY]?.[key] || {};
   const note = stored[GENERATED_NOTES_KEY]?.[key] || null;
   const mindmap = stored[MINDMAP_KEY]?.[key] || null;
-  const personal = stored[PERSONAL_NOTES_KEY]?.[key]?.text;
+  const personal = draft ?? stored[PERSONAL_NOTES_KEY]?.[key]?.text;
   if (!entries.length && !note && !mindmap && !personal && !stored.hkReadingDesks?.[key]) throw new Error(t("popup.errNoNotes"));
   return {
     url: key,
-    title: meta.title || state.page?.title || "",
+    title: meta.title || title,
     tags: Array.isArray(meta.tags) ? meta.tags : [],
     entries,
     note,
@@ -862,21 +920,39 @@ document.querySelectorAll("[role=tab]").forEach((tab) => {
 });
 
 els.refresh.addEventListener("click", loadActiveTab);
+els.pageTags.addEventListener("input", () => {
+  if (state.pageKey) state.tagDrafts.set(state.pageKey, els.pageTags.value);
+});
 els.savePageTags.addEventListener("click", async () => {
+  const { tabId, pageKey } = state;
+  if (!pageKey) return;
+  const value = els.pageTags.value;
+  const tags = value.split(/[,，、\n]+/).map((tag) => tag.trim()).filter(Boolean);
+  const isCurrent = () => state.tabId === tabId && state.pageKey === pageKey;
   try {
-    await savePageTags(els.pageTags.value.split(/[,，、\n]+/).map((tag) => tag.trim()).filter(Boolean));
-    setStatus(t("sidebar.tagsSaved"));
-  } catch (error) { setStatus(error.message, true); }
+    await savePageTags(tags, { tabId, pageKey });
+    if (state.tagDrafts.get(pageKey) === value) state.tagDrafts.delete(pageKey);
+    if (isCurrent()) setStatus(t("sidebar.tagsSaved"));
+  } catch (error) {
+    if (isCurrent()) setStatus(error.message, true);
+  }
 });
 els.importPageFile.addEventListener("change", async (event) => {
   const file = event.target.files?.[0];
   if (!file) return;
+  event.target.value = "";
+  const { tabId, pageKey } = state;
+  if (tabId == null || !pageKey) return;
+  const isCurrent = () => state.tabId === tabId && state.pageKey === pageKey;
   try {
-    const result = await importPageHighlights(await file.text());
+    const text = await file.text();
+    if (!isCurrent()) return;
+    const result = await importPageHighlights(text, { tabId, pageKey });
+    if (!isCurrent()) return;
     setStatus(result.kind === "page" ? t("ai.bulkImported", { imported: result.count, skipped: result.skipped || 0 }) : t("ai.importedCount", { count: result.count }));
+  } catch (error) {
+    if (isCurrent()) setStatus(error.message, true);
   }
-  catch (error) { setStatus(error.message, true); }
-  finally { event.target.value = ""; }
 });
 els.clearPageHighlights.addEventListener("click", async () => {
   if (!window.confirm(t("panel.clearConfirm"))) return;
@@ -909,10 +985,14 @@ els.openWebAI.addEventListener("click", () => {
   chrome.tabs.create({ url }).catch(() => setStatus(t("sidebar.noMatch"), true));
 });
 els.applyResponse.addEventListener("click", async () => {
-  let text = els.response.value.trim();
+  const { tabId, pageKey } = state;
+  if (!pageKey) return;
+  const initialValue = els.response.value;
+  let text = initialValue.trim();
   // 框內沒東西就直接讀剪貼簿，按一下即可帶入。
   if (!text) {
     text = (await navigator.clipboard.readText().catch(() => ""))?.trim() || "";
+    if (state.tabId !== tabId || state.pageKey !== pageKey || els.response.value !== initialValue) return;
     els.response.value = text;
   }
   if (!text) {
@@ -924,7 +1004,10 @@ els.applyResponse.addEventListener("click", async () => {
 });
 // 貼上即自動套用（setTimeout 讓 textarea 先吃到剪貼簿內容）。
 els.response.addEventListener("paste", () => {
+  const { tabId, pageKey } = state;
+  if (!pageKey) return;
   window.setTimeout(() => {
+    if (state.tabId !== tabId || state.pageKey !== pageKey) return;
     const text = els.response.value.trim();
     if (text) applyGuideResponse(text);
   }, 30);
@@ -952,6 +1035,7 @@ els.syncNotice.addEventListener("click", () => {
 els.langSelect.addEventListener("change", (event) => window.HkI18n.setLang(event.target.value));
 els.personalNote.addEventListener("input", () => {
   state.noteDirty = true;
+  state.noteRevision++;
   state.noteText = els.personalNote.value;
   setNoteStatus("sidebar.notesUnsaved");
   if (state.noteTimer) window.clearTimeout(state.noteTimer);
@@ -986,7 +1070,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
     state.guideHighlights = next[state.pageKey]?.guideHighlights || next[state.pageKey]?.unlocatedHighlights || [];
     render();
   }
-  if (changes[PERSONAL_NOTES_KEY] && !state.noteDirty) {
+  if (changes[PERSONAL_NOTES_KEY] && !state.noteDirty && !state.noteWrites.has(state.pageKey)) {
     const next = changes[PERSONAL_NOTES_KEY].newValue || {};
     state.noteText = next[state.pageKey]?.text || "";
     els.personalNote.value = state.noteText;
@@ -1051,11 +1135,24 @@ window.HkI18n.onLangChange(renderLibrary);
 window.HkI18n.initI18n().then(loadLibrary);
 
 document.getElementById("openReadingDesk").addEventListener("click", async () => {
-  if (!state.tabId) return;
+  const { tabId, loadToken } = state;
+  if (!tabId) return;
+  if (!/^https?:/i.test(state.loadedUrl)) {
+    setStatus(t("sidebar.libraryFallback"));
+    return;
+  }
   try {
-    const result = await sendToTab(state.tabId, {type:"TOGGLE_READING_DESK"});
-    if (!result?.success) throw new Error(t("sidebar.extractError"));
-  } catch (error) {setStatus(error.message, true);}
+    const result = await sendToTab(tabId, {type:"TOGGLE_READING_DESK"});
+    if (!result?.success) throw new Error(result?.error);
+    if (loadToken === state.loadToken) {
+      setStatus("");
+      if (!state.page) await loadActiveTab();
+    }
+  } catch (error) {
+    if (loadToken !== state.loadToken) return;
+    console.debug("開啟閱讀工作桌失敗", error);
+    setStatus(t("sidebar.extractError"), true);
+  }
 });
 
 // A desk settings shortcut also works when this panel was already open.

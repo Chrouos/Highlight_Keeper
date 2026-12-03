@@ -7,7 +7,7 @@ const nodes = new Map(ids.map((id) => [id, { value: "", checked: false, style: {
 const data = { hkAISettings: { provider: "chatgpt", categories: [{ name: "Existing", color: "#ffffff" }], usePreview: true, unrelated: "preserve" } };
 const listeners = [];
 const storage = { get: async (key) => ({ [key]: structuredClone(data[key]) }), set: async (values) => { Object.assign(data, structuredClone(values)); } };
-const document = { getElementById: (id) => nodes.get(id), querySelector: () => null, querySelectorAll: () => [], documentElement: { style: { setProperty() {} } }, createElement: () => ({ style: {}, append() {}, addEventListener() {}, setAttribute() {} }) };
+const document = { getElementById: (id) => nodes.get(id), querySelector: () => null, querySelectorAll: () => [], documentElement: { style: { setProperty() {} } }, createElement: () => ({ style: {}, handlers: {}, append() {}, addEventListener(type, handler) { this.handlers[type] = handler; }, setAttribute() {} }) };
 const window = { document, chrome: { storage: { local: storage, onChanged: { addListener(fn) { listeners.push(fn); } } } }, HkDomainPolicy:globalThis.HkDomainPolicy, HkI18n: { t: (key) => key } };
 const context = { window, document, chrome: window.chrome, structuredClone, console };
 vm.createContext(context);
@@ -39,5 +39,21 @@ vm.runInContext(fs.readFileSync(require.resolve("../sidebar-settings.js"), "utf8
   await nodes.get("sidebarAiForm").handlers.submit({ preventDefault() {} });
   assert.equal(nodes.get("sidebarAiStatus").textContent, "sidebar.invalidCategories");
   assert.deepEqual(data.hkAISettings.categories, [{ name: "Existing", color: "#ffffff" }]);
+
+  const colorField = nodes.get("sidebarNewColor");
+  const addColor = nodes.get("sidebarAddColor").handlers.click;
+  data.hkColorPalette = ["#111111", "#222222", "#333333"];
+  listeners.forEach(fn => fn({ hkColorPalette: { newValue: data.hkColorPalette } }, "local"));
+  await new Promise(resolve => setImmediate(resolve));
+  const [firstSwatch, secondSwatch] = nodes.get("sidebarPalette").children;
+  await Promise.all([firstSwatch.handlers.click(), secondSwatch.handlers.click()]);
+  assert.deepEqual(data.hkColorPalette, ["#333333"], "rapid removal must not restore a previously removed color");
+
+  colorField.value = "#444444";
+  const firstAdd = addColor();
+  colorField.value = "#555555";
+  const secondAdd = addColor();
+  await Promise.all([firstAdd, secondAdd]);
+  assert.deepEqual(data.hkColorPalette, ["#333333", "#444444", "#555555"], "each add captures the color chosen for that action");
   console.log("Sidebar settings UI passed: save preserves existing settings and invalid input is rejected.");
 })().catch((error) => { console.error(error); process.exitCode = 1; });

@@ -11,7 +11,9 @@
       const tags = meta[url]?.tags || [];
       if (!entries.length && !tags.length && !notes[url] && !generated[url] && !maps[url] && !desks[url]?.cards?.length) return [];
       const title = meta[url]?.title || url;
-      const updatedAt = Math.max(0, ...entries.map((e) => Number(e.createdAt) || 0), Number(notes[url]?.updatedAt) || 0, Number(generated[url]?.generatedAt) || 0, Number(maps[url]?.generatedAt) || 0, Number(desks[url]?.updatedAt) || 0);
+      const updatedAt = Math.max(0, ...entries.map((e) => Number(e.createdAt) || 0),
+        Number(meta[url]?.updatedAt) || 0, Number(notes[url]?.updatedAt) || 0, Number(generated[url]?.generatedAt) || 0,
+        Number(maps[url]?.generatedAt) || 0, Number(desks[url]?.updatedAt) || 0);
       const text = [title, url, ...tags, ...entries.flatMap((e) => [e.text, e.note]), notes[url]?.text, generated[url]?.note, generated[url]?.context, ...(desks[url]?.cards || []).map(c=>c.text)].filter(Boolean).join('\n').normalize('NFKC').toLowerCase();
       return [{ url, title, tags, updatedAt, text }];
     }).sort((a, b) => b.updatedAt - a.updatedAt);

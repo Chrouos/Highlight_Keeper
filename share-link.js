@@ -215,6 +215,7 @@
       },
     });
 
+    await options.beforeUpdateRef?.();
     if (latestSha) {
       await githubApiRequest(
         repoBase,

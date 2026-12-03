@@ -177,7 +177,19 @@ async function checkPersistence() {
     t: (key) => key, refreshPaletteFromStorage: async () => ["#fff5b8", "#dfeefc"],
     collectColorUsageCounts: async () => ({}), sortPaletteByUsage: (palette) => palette,
     collectPageHighlights: async () => entries, getStoredHighlights: async () => entries,
-    setStoredHighlights: async (next) => entries.splice(0, entries.length, ...next),
+    updateHighlightEntries: async (partials) => {
+      entries.forEach((entry, index) => {
+        if (partials.has(entry.id)) entries[index] = { ...entry, ...partials.get(entry.id) };
+      });
+      return true;
+    },
+    writeHighlightMutation: async ({ edits }) => ({ edits: edits.flatMap(({ id, after }) => {
+      const entry = entries.find(item => item.id === id);
+      if (!entry) return [];
+      const before = { note: entry.note ?? null, kind: entry.kind ?? null };
+      Object.assign(entry, after);
+      return [{ id, before, after }];
+    }) }),
     formatAiNote: (reason) => `AI: ${reason}`, setAllMarksMetadata: () => { noteUpdates++; },
     saveGeneratedNote: async (url, record) => { saved[url] = record; },
     showPreviewConfirmBar: () => {}, ensurePageMetaTitle: async () => {}, document: { title: "Article" },

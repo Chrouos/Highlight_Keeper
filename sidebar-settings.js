@@ -133,9 +133,16 @@
     try{await chrome.storage.local.set({hkDomainPolicy:{allow,block}});showDomains({allow,block});domainsStatus.textContent=root.HkI18n.t('sidebar.settingsSaved');}
     catch(_error){domainsStatus.textContent=root.HkI18n.t('sidebar.settingsError');}
   });
-  const loadPalette = async () => {
+  const readPalette = async () => {
     const saved = await chrome.storage.local.get("hkColorPalette");
-    const palette = Array.isArray(saved.hkColorPalette) && saved.hkColorPalette.length ? saved.hkColorPalette : defaults;
+    return Array.isArray(saved.hkColorPalette) && saved.hkColorPalette.length ? saved.hkColorPalette : defaults;
+  };
+  const showPaletteError = () => { status.textContent = root.HkI18n.t("sidebar.settingsError"); };
+  let paletteLoadSeq = 0;
+  const loadPalette = async () => {
+    const seq = ++paletteLoadSeq;
+    const palette = await readPalette();
+    if (seq !== paletteLoadSeq) return;
     paletteList.replaceChildren();
     palette.forEach((color) => {
       const button = document.createElement("button");
@@ -146,24 +153,28 @@
       button.title = `${root.HkI18n.t("sidebar.removeColor")} ${color}`;
       button.setAttribute("aria-label", button.title);
       button.disabled = palette.length <= 1;
-      button.addEventListener("click", async () => {
-        await chrome.storage.local.set({ hkColorPalette: removePaletteColor(palette, color) });
-        await loadPalette();
-      });
+      button.addEventListener("click", () => changePalette(current => removePaletteColor(current, color)));
       paletteList.appendChild(button);
     });
   };
-  $("sidebarAddColor").addEventListener("click", async () => {
-    const saved = await chrome.storage.local.get("hkColorPalette");
-    const palette = Array.isArray(saved.hkColorPalette) && saved.hkColorPalette.length ? saved.hkColorPalette : defaults;
+  let paletteWrites = Promise.resolve();
+  const changePalette = (update) => {
+    const write = paletteWrites.then(async () => {
+      const palette = await readPalette();
+      const next = update(palette);
+      if (next !== palette) await chrome.storage.local.set({ hkColorPalette: next });
+    });
+    paletteWrites = write.catch(() => {});
+    return write.then(loadPalette).catch(showPaletteError);
+  };
+  $("sidebarAddColor").addEventListener("click", () => {
     const color = $("sidebarNewColor").value.toLowerCase();
-    if (!palette.includes(color)) await chrome.storage.local.set({ hkColorPalette: [...palette, color] });
-    await loadPalette();
+    return changePalette(palette => palette.includes(color) ? palette : [...palette, color]);
   });
   chrome.storage.onChanged.addListener((changes, area) => {
-    if (area === "local" && changes.hkColorPalette) loadPalette();
+    if (area === "local" && changes.hkColorPalette) loadPalette().catch(showPaletteError);
     if (area === "local" && changes.hkPanelFontScale) applyScale(changes.hkPanelFontScale.newValue);
     if (area === "local" && changes.hkReadingPreferences) applyThoughts(changes.hkReadingPreferences.newValue);
   });
-  loadPalette().catch(() => { status.textContent = root.HkI18n.t("sidebar.settingsError"); });
+  loadPalette().catch(showPaletteError);
 })(typeof window !== "undefined" ? window : globalThis);

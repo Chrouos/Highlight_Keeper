@@ -14,7 +14,7 @@
   const PERSONAL_NOTES_KEY = "hkPersonalNotes";
   const ALARM_NAME = "hk-auto-sync";
   const DEFAULT_MINUTES = 15;
-  const UNTAGGED_KEY = "__hk_untagged__";
+  const UNTAGGED_KEY = Symbol("untagged");
   // 一次刪除超過這個量就當異常（例如遠端檔案被清空），不自動套用。
   const MASS_DELETE_MIN = 3;
   const MASS_DELETE_RATIO = 0.2;
@@ -55,7 +55,7 @@
         if(!record(page.readingDesk)||!Array.isArray(page.readingDesk.cards))throw new Error("invalid desk");
         const ids=new Set();
         for(const card of page.readingDesk.cards){
-          if(!record(card)||typeof card.id!=="string"||!card.id||ids.has(card.id)||!["note","quote"].includes(card.type))throw new Error("invalid desk card");
+          if(!record(card)||typeof card.id!=="string"||!card.id||ids.has(card.id)||!["note","quote","context"].includes(card.type))throw new Error("invalid desk card");
           if(card.type==="quote"&&(typeof card.highlightId!=="string"||!card.highlightId))throw new Error("invalid desk source");
           if(card.text!==undefined&&typeof card.text!=="string")throw new Error("invalid desk text");
           ids.add(card.id);
@@ -126,6 +126,10 @@
     return parts.join("/");
   };
   const joinPath = (dir, rel) => (dir ? `${dir}/${rel}` : rel);
+  const categoryIndexPath = (backupPath) => {
+    const fileName = String(backupPath).split("/").filter(Boolean).pop();
+    return joinPath(githubDir(backupPath), fileName === "index.json" ? "category-index.json" : "index.json");
+  };
   const safeFileSlug = (name) =>
     String(name)
       .replace(/[\/\\:*?"<>|\u0000-\u001f]+/g, "-")
@@ -144,15 +148,15 @@
     (payload.pages || []).forEach((page) => {
       const tags = (Array.isArray(page.tags) ? page.tags : []).map((tag) => String(tag).trim()).filter(Boolean);
       if (!tags.length) add(UNTAGGED_KEY, page);
-      else tags.forEach((tag) => add(tag, page));
+      else new Set(tags).forEach((tag) => add(tag, page));
     });
-    const usedSlugs = new Set();
+    const usedSlugs = new Set(groups.has(UNTAGGED_KEY) ? ["_untagged"] : []);
     const categories = [];
     const files = [{ path: settings.path, content: JSON.stringify(payload, null, 2) }];
     for (const [tag, pages] of groups) {
       const isUntagged = tag === UNTAGGED_KEY;
       let slug = isUntagged ? "_untagged" : safeFileSlug(tag);
-      while (usedSlugs.has(slug)) slug += "-1";
+      while (!isUntagged && usedSlugs.has(slug)) slug += "-1";
       usedSlugs.add(slug);
       const rel = `categories/${slug}.json`;
       files.push({
@@ -178,7 +182,7 @@
       fullBackup: fullName,
       categories,
     };
-    files.push({ path: joinPath(dir, "index.json"), content: JSON.stringify(index, null, 2) });
+    files.push({ path: categoryIndexPath(settings.path), content: JSON.stringify(index, null, 2) });
     return { files, index };
   };
 
@@ -194,7 +198,7 @@
   const conflictKind = (local, remote) =>
     !local ? "local-deleted" : !remote ? "remote-deleted" : "both-changed";
 
-  const buildPlan = ({ local, remote, base = {}, resolutions = {} }) => {
+  const buildPlan = ({ local, remote, base = {}, resolutions = {}, remoteMissing = false, previousConflicts = [] }) => {
     const urls = [...new Set([...Object.keys(local), ...Object.keys(remote), ...Object.keys(base)])].sort();
     const actions = {};
     const conflicts = [];
@@ -209,14 +213,18 @@
     });
     // 大量刪除多半是異常（遠端被清空、本機資料遺失），刪除不可逆，一律交給使用者決定。
     const baseCount = Object.keys(base).length;
+    // 部分重建備份後，尚未決定的缺頁仍須得到明確確認。
+    const guardedRemoteDeletes = new Set(previousConflicts.filter((entry) => entry.kind === "remote-deleted").map((entry) => entry.url));
+    const guardedMassDeletes = new Set(previousConflicts.filter((entry) => entry.kind === "mass-delete").map((entry) => entry.url));
     ["delete-local", "delete-remote"].forEach((action) => {
       const targets = urls.filter((url) => actions[url] === action && !resolutions[url]);
-      if (targets.length > MASS_DELETE_MIN && targets.length > baseCount * MASS_DELETE_RATIO) {
-        targets.forEach((url) => {
-          actions[url] = "conflict";
-          conflicts.push({ url, kind: "mass-delete" });
-        });
-      }
+      const massDelete = targets.length > MASS_DELETE_MIN && targets.length > baseCount * MASS_DELETE_RATIO;
+      targets.forEach((url) => {
+        const missingBackup = action === "delete-local" && (remoteMissing || guardedRemoteDeletes.has(url));
+        if (!missingBackup && !massDelete && !guardedMassDeletes.has(url)) return;
+        actions[url] = "conflict";
+        conflicts.push({ url, kind: missingBackup ? "remote-deleted" : "mass-delete" });
+      });
     });
     return { actions, conflicts };
   };
@@ -315,7 +323,34 @@
   };
 
   /* ── 同步一輪 ─────────────────────────────────────── */
-  const readState = async () => (await chrome.storage.local.get(STATE_KEY))[STATE_KEY] || {};
+  const targetKey = (repo, branch, path) => JSON.stringify([
+    String(repo || "").split("/").map((part) => part.trim().toLowerCase()).join("/"),
+    branch,
+    path,
+  ]);
+  const settingsTarget = (settings) => targetKey(settings.repo, settings.branch, settings.path);
+  const storedTarget = (target) => {
+    if (typeof target !== "string" || target.startsWith("[")) return target;
+    const parts = target.split("|");
+    return parts.length === 3 ? targetKey(...parts) : target;
+  };
+  const stateForTarget = (previous, target) => {
+    const formerTarget = storedTarget(previous.target);
+    if (formerTarget === target) return { ...previous, target };
+    const profiles = { ...(previous.profiles || {}) };
+    if (formerTarget) {
+      profiles[formerTarget] = { base: previous.base, conflicts: previous.conflicts };
+    }
+    const matching = profiles[target];
+    delete profiles[target];
+    return { ...matching, target, profiles };
+  };
+  const readState = async () => {
+    const stored = await chrome.storage.local.get([SETTINGS_KEY, STATE_KEY]);
+    const settings = stored[SETTINGS_KEY] || {};
+    const state = stored[STATE_KEY] || {};
+    return storedTarget(state.target) === settingsTarget(settings) ? state : {};
+  };
 
   const updateBadge = (state) => {
     if (!root.chrome?.action?.setBadgeText) return;
@@ -332,9 +367,12 @@
 
   let running = false;
 
-  const runCycle = async (options = {}, locked = false) => {
-    if (root.HkReadingDeskWriteLock && !locked) return root.HkReadingDeskWriteLock(() => runCycle(options, true));
-    const { manual = false } = options;
+  const withDeskWriteLock = (task) => root.HkReadingDeskWriteLock ? root.HkReadingDeskWriteLock(task) : task();
+
+  const runCycle = (options = {}) => withDeskWriteLock(() => runCycleUnlocked(options));
+
+  const runCycleUnlocked = async (options = {}) => {
+    const { manual = false, expectedTarget } = options;
     if (running) return { status: "busy" };
     running = true;
     try {
@@ -342,18 +380,30 @@
       const settings = stored[SETTINGS_KEY] || {};
       const previous = stored[STATE_KEY] || {};
       if (!manual && !settings.autoSync) return { status: "disabled" };
+      const target = settingsTarget(settings);
+      if (expectedTarget && expectedTarget !== target) return { status: "settings-changed" };
+      const state = stateForTarget(previous, target);
       const invalid = root.HkShareLink.validateGithubSettings(settings);
       if (invalid) {
-        return await saveState({ ...previous, status: "error", errorCode: invalid, errorMessage: "", lastRunAt: Date.now() });
+        return await saveState({ ...state, status: "error", errorCode: invalid, errorMessage: "", lastRunAt: Date.now() });
       }
-      const target = `${settings.repo}|${settings.branch}|${settings.path}`;
-      // 換了備份位置，舊基準就沒有意義。
-      const state = previous.target === target ? previous : { target };
       const base = state.base || {};
       const resolutions = state.resolutions || {};
+      const checkSettings = async () => {
+        const current = (await chrome.storage.local.get(SETTINGS_KEY))[SETTINGS_KEY] || {};
+        const cancelled = !manual && !current.autoSync ? "disabled"
+          : settingsTarget(current) !== target || current.token !== settings.token ? "settings-changed"
+          : null;
+        if (cancelled) throw Object.assign(new Error(cancelled), { cancelled });
+      };
       try {
-        return await syncOnce(settings, state, base, resolutions);
+        return await syncOnce(settings, state, base, resolutions, checkSettings);
       } catch (error) {
+        if (error?.cancelled) return { status: error.cancelled };
+        try { await checkSettings(); } catch (changed) {
+          if (changed?.cancelled) return { status: changed.cancelled };
+          throw changed;
+        }
         console.debug("自動同步失敗", error);
         return await saveState({
           ...state,
@@ -374,7 +424,7 @@
     }
   };
 
-  const syncOnce = async (settings, state, base, resolutions) => {
+  const syncOnce = async (settings, state, base, resolutions, checkSettings) => {
     const now = Date.now();
     const firstAll = await chrome.storage.local.get(null);
     const localPages = collectLocalPages(firstAll);
@@ -391,6 +441,7 @@
       state.status !== "error" &&
       !Object.keys(resolutions).length
     ) {
+      await checkSettings();
       return saveState({ ...state, lastRunAt: now, pulled: 0, pushed: 0, deleted: 0 });
     }
 
@@ -407,25 +458,17 @@
       }
     }
     const remoteHashes = await hashPages(remotePages);
-    const { actions, conflicts } = buildPlan({ local: localHashes, remote: remoteHashes, base, resolutions });
+    const { actions, conflicts } = buildPlan({
+      local: localHashes, remote: remoteHashes, base, resolutions,
+      remoteMissing: remoteText === null,
+      previousConflicts: Array.isArray(state.conflicts) ? state.conflicts : [],
+    });
     const remoteByUrl = new Map(remotePages.map((page) => [page.url, page]));
     const localByUrl = new Map(localPages.map((page) => [page.url, page]));
 
-    // 網路請求期間使用者可能又改了標註：這些頁留到下一輪，不覆蓋剛寫的內容。
-    const writesLocally = Object.values(actions).some((action) => action === "pull" || action === "delete-local");
-    const freshAll = writesLocally ? await chrome.storage.local.get(null) : null;
-    const freshHashes = writesLocally ? await hashPages(collectLocalPages(freshAll)) : null;
-    const unchangedLocally = (url) => (freshHashes[url] ?? null) === (localHashes[url] ?? null);
-    const deferred = new Set(
-      Object.keys(actions).filter((url) => ["pull", "delete-local"].includes(actions[url]) && !unchangedLocally(url))
-    );
-    const urlsWith = (action) => Object.keys(actions).filter((url) => actions[url] === action && !deferred.has(url));
-    const pullUrls = urlsWith("pull");
-    const deleteLocalUrls = urlsWith("delete-local");
+    const urlsWith = (action) => Object.keys(actions).filter((url) => actions[url] === action);
     const pushUrls = urlsWith("push");
     const deleteRemoteUrls = urlsWith("delete-remote");
-
-    await writeLocalChanges(pullUrls.map((url) => remoteByUrl.get(url)), deleteLocalUrls, freshAll);
 
     let nextCommitSha = commitSha;
     let nextCategoryFiles = state.categoryFiles || [];
@@ -440,13 +483,27 @@
       const { files, index } = buildCategorizedFiles(settings, payload);
       const commit = await filesToCommit(settings, files, commitSha, state.categoryFiles);
       nextCategoryFiles=files.filter(file=>file.path.startsWith(joinPath(githubDir(settings.path),"categories/"))).map(file=>file.path);
+      await checkSettings();
       nextCommitSha = await root.HkShareLink.commitFilesToGithub(
         settings,
         commit.files,
         `sync: highlight-keeper（更新 ${pushUrls.length} 頁，移除 ${deleteRemoteUrls.length} 頁，共 ${index.totalPages} 頁）`,
-        { parentSha: commitSha, deletions: commit.deletions }
+        { parentSha: commitSha, deletions: commit.deletions, beforeUpdateRef: checkSettings }
       );
     }
+
+    // 等遠端寫入成功後才套用本機變更。網路請求期間剛編輯過的頁面留到下一輪。
+    const pendingPull = urlsWith("pull");
+    const pendingDelete = urlsWith("delete-local");
+    const writesLocally = pendingPull.length || pendingDelete.length;
+    const freshAll = writesLocally ? await chrome.storage.local.get(null) : null;
+    const freshHashes = writesLocally ? await hashPages(collectLocalPages(freshAll)) : null;
+    const unchangedLocally = (url) => (freshHashes[url] ?? null) === (localHashes[url] ?? null);
+    const pullUrls = pendingPull.filter(unchangedLocally);
+    const deleteLocalUrls = pendingDelete.filter(unchangedLocally);
+    const deferred = new Set([...pendingPull, ...pendingDelete].filter((url) => !unchangedLocally(url)));
+    await checkSettings();
+    await writeLocalChanges(pullUrls.map((url) => remoteByUrl.get(url)), deleteLocalUrls, freshAll);
 
     const nextBase = { ...base };
     Object.entries(actions).forEach(([url, action]) => {
@@ -461,11 +518,13 @@
     const handledHashes = { ...localHashes };
     pullUrls.forEach((url) => { handledHashes[url] = remoteHashes[url]; });
     deleteLocalUrls.forEach((url) => { delete handledHashes[url]; });
+    const localDigestAfterCycle = await digestHashes(handledHashes);
+    await checkSettings();
     return saveState({
       ...state,
       base: nextBase,
       commitSha: nextCommitSha,
-      localDigest: await digestHashes(handledHashes),
+      localDigest: localDigestAfterCycle,
       conflicts,
       resolutions: {},
       status: conflicts.length ? "conflict" : "ok",
@@ -481,13 +540,15 @@
   };
 
   // 使用者在筆記總覽決定衝突怎麼處理：choices = { url: "local" | "remote" }。
-  const resolveConflicts = async (choices) => {
+  const resolveConflicts = (choices, expectedTarget) => withDeskWriteLock(async () => {
     const state = await readState();
+    const target = storedTarget(state.target);
+    if (!target || (expectedTarget && storedTarget(expectedTarget) !== target)) return { status: "settings-changed" };
     await chrome.storage.local.set({
       [STATE_KEY]: { ...state, resolutions: { ...(state.resolutions || {}), ...choices } },
     });
-    return runCycle({ manual: true });
-  };
+    return runCycleUnlocked({ manual: true, expectedTarget: target });
+  });
 
   /* ── 排程 ─────────────────────────────────────────── */
   const applySchedule = async () => {
@@ -511,7 +572,9 @@
     clampMinutes,
     exportNote,
     collectLocalPages,
+    parseRemotePages,
     buildCategorizedFiles,
+    categoryIndexPath,
     classify,
     buildPlan,
     runCycle,

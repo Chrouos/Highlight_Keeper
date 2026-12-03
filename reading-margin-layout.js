@@ -1,6 +1,66 @@
 /* Floating annotations are ordered by source and linked to visible highlights. */
 (function(root){
+  const edge=16,articleGap=18;
+  const gutterBoxes=(column,viewport,preferred,minimum,anchor)=>{
+    const right=viewport-edge-column.right-articleGap;
+    const left=column.left-articleGap-edge;
+    const leftWidth=Math.min(preferred,left);
+    const boxes=[];
+    if(right>=minimum)boxes.push({lane:'right',x:column.right+articleGap,width:Math.min(preferred,right)});
+    if(left>=minimum)boxes.push({lane:'left',x:column.left-articleGap-leftWidth,width:leftWidth});
+    if(anchor.left+anchor.right<column.left+column.right)boxes.reverse();
+    return boxes;
+  };
+  const gutter=(column,viewport,preferred,minimum,anchor=column)=>{
+    const box=gutterBoxes(column,viewport,preferred,minimum,anchor)[0];
+    return box?{x:box.x,width:box.width}:null;
+  };
+  const isLongNote=note=>note.length>80||note.split('\n').length>3;
+  const noteBoxes=(item,viewport)=>{
+    const long=isLongNote(item.note);
+    const width=Math.min(long?356:304,Math.max(1,viewport-edge*2));
+    if(item.placement)return [{x:item.placement.x,width:Math.min(item.placement.width,Math.max(1,viewport-edge*2)),long}];
+    const boxes=gutterBoxes(item.column||item.rect,viewport,width,220,item.rect);
+    if(!boxes.length)boxes.push({lane:'right',x:Math.max(edge,viewport-edge-width),width});
+    return boxes.map(box=>({...box,long}));
+  };
+  const formatNote=note=>/^AI[ \t]*[:：]/.test(note)
+    ? note.replace(/^AI[ \t]*[:：]\s*/, 'AI:\n').replace(/^[ \t]*=>[ \t]*/gm,'=> ')
+    : note;
+  const viewportPlacement=(placement,{width,height,scrollX,scrollY,maxScrollX=Infinity,maxScrollY=Infinity,reservedBottom=100})=>{
+    let x=placement.x,y=placement.y;
+    if(width<placement.viewportWidth){
+      const cardWidth=Math.min(placement.width,Math.max(1,width-edge*2));
+      x=Math.min(x,Math.min(placement.scrollX,maxScrollX)+Math.max(0,width-cardWidth));
+    }
+    if(height<placement.viewportHeight){
+      const cardHeight=Math.min(placement.height,Math.max(1,height-reservedBottom-edge));
+      y=Math.min(y,Math.max(0,maxScrollY+height-cardHeight));
+    }
+    return {...placement,x:x-scrollX,y:y-scrollY};
+  };
+  const bounds=({x,y,width,height})=>({left:x,right:x+width,top:y,bottom:y+height});
+  const overlaps=(a,b)=>a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;
+  const openPosition=(card,{width,height,obstacles=[]})=>{
+    const maxX=Math.max(0,width-card.width),maxY=Math.max(0,height-card.height);
+    const clamp=(value,max)=>Math.max(0,Math.min(max,value));
+    const x=clamp(card.x,maxX),y=clamp(card.y,maxY);
+    if(!obstacles.some(panel=>overlaps(bounds({...card,x,y}),panel)))return {x,y};
+    const xs=[x,0,maxX],ys=[y,0,maxY];
+    for(const panel of obstacles){
+      xs.push(clamp(panel.left-card.width,maxX),clamp(panel.right,maxX));
+      ys.push(clamp(panel.top-card.height,maxY),clamp(panel.bottom,maxY));
+    }
+    let closest,distance=Infinity;
+    for(const left of new Set(xs))for(const top of new Set(ys)){
+      const delta=Math.hypot(left-x,top-y);
+      if(delta>=distance||obstacles.some(panel=>overlaps(bounds({...card,x:left,y:top}),panel)))continue;
+      closest={x:left,y:top};distance=delta;
+    }
+    return closest;
+  };
   const connector=item=>{
+    if(!item.rect)return null;
     const right=item.x+item.width/2>=(item.rect.left+item.rect.right)/2;
     const edge=right?'right':'left';
     const direction=right?1:-1;
@@ -12,28 +72,70 @@
     const middle=(sourceX+noteX)/2;
     return{sourceX,noteX,path:`M${noteX} ${noteY} C${middle} ${noteY} ${middle} ${sourceY} ${sourceX} ${sourceY}`};
   };
-  const overlayLayout=(items,{width,height,pinnedIds=[],obstacles=[],reservedBottom=100})=>{
-    if(obstacles.some(b=>b.bottom-b.top>64&&b.right>0&&b.left<width&&b.bottom>0&&b.top<height-reservedBottom))return [];
-    const edge=16,gap=12,bottom=Math.max(edge+1,height-reservedBottom),pinned=new Set(pinnedIds);
+  const overlayLayout=(items,{width,height,pinnedIds=[],obstacles=[],contextRect,previousLanes,reservedBottom=100,measure,automatic=true})=>{
+    const gap=20,bottom=Math.max(edge+1,height-reservedBottom),pinned=new Set(pinnedIds);
     const order=(a,b)=>a.rect.top-b.rect.top||a.rect.left-b.rect.left||String(a.id).localeCompare(String(b.id));
-    const visible=items.filter(item=>item&&typeof item.note==='string'&&item.note.trim()&&!pinned.has(item.id)&&item.rect&&item.rect.bottom>edge&&item.rect.top<height-edge)
-      .map(item=>{const long=item.note.length>80||item.note.split('\n').length>3;return{...item,long,width:Math.min(long?270:220,Math.max(1,width-edge*2)),height:Math.min(Math.max(1,Number(item.height)||180),bottom-edge)};});
+    const eligible=items.filter(item=>item&&typeof item.note==='string'&&item.note.trim()&&!pinned.has(item.id));
+    const cardHeight=(item,box)=>Math.min(Math.max(1,Number(measure?measure(item,box):item.height)||180),bottom-edge);
+    const placed=eligible.filter(({placement:p})=>p&&p.y+bottom-edge>0&&p.y<height&&p.x<width&&p.x+p.width>0).map(item=>{
+      const [box]=noteBoxes(item,width);
+      return {...item,...box,y:item.placement.y,height:cardHeight(item,box),opacity:1,side:'overlay'};
+    }).filter(item=>item.y+item.height>0&&item.x+item.width>0);
+    if(!automatic||obstacles.some(b=>b.bottom-b.top>64&&b.right>0&&b.left<width&&b.bottom>0&&b.top<height-reservedBottom))return placed;
+    const visible=eligible.filter(item=>!item.placement&&item.rect&&item.rect.bottom>edge&&item.rect.top<height-edge);
+    const fixedRects=[...placed.map(bounds),...(contextRect?[contextRect]:[])];
+    const packLane=(items,blockers)=>{
+      const down=[...blockers].sort((a,b)=>a.top-b.top);
+      const up=[...blockers].sort((a,b)=>b.bottom-a.bottom);
+      let next=edge;
+      const packed=items.sort(order).map(item=>{
+        let y=Math.max(next,item.rect.top);
+        for(const blocker of down)if(overlaps(bounds({...item,y}),blocker))y=blocker.bottom;
+        next=y+item.height+gap;
+        return {...item,y};
+      });
+      // Pull the group back into the viewport while keeping its occupied space clear.
+      let limit=bottom;
+      for(let i=packed.length-1;i>=0;i--){
+        const item=packed[i];
+        item.y=Math.min(item.y,limit-item.height);
+        for(const blocker of up)if(overlaps(bounds(item),blocker))item.y=blocker.top-item.height;
+        if(item.y<edge)return null;
+        limit=item.y-gap;
+      }
+      return packed;
+    };
+    const lanes={left:[],right:[]};
+    const distance=item=>Math.abs((item.rect.top+item.rect.bottom)/2-height/2);
     // When the screen cannot fit every bubble, favor sources near the reading area.
-    const chosen=[];let used=0;
-    for(const item of visible.sort((a,b)=>Math.abs((a.rect.top+a.rect.bottom)/2-height/2)-Math.abs((b.rect.top+b.rect.bottom)/2-height/2)||order(a,b))){
-      const extra=item.height+(chosen.length?gap:0);
-      if(used+extra<=bottom-edge){chosen.push(item);used+=extra;}
+    for(const item of visible.sort((a,b)=>distance(a)-distance(b)||order(a,b))){
+      const previousLane=previousLanes?.get(item.id);
+      let best;
+      const sizes=new Map();
+      const boxes=noteBoxes(item,width);
+      if(previousLane&&boxes[1]?.lane===previousLane)boxes.reverse();
+      for(const box of boxes){
+        if(!sizes.has(box.width))sizes.set(box.width,cardHeight(item,box));
+        const size=sizes.get(box.width),lane=lanes[box.lane];
+        const candidate={...item,...box,height:size,side:'overlay',opacity:1-Math.min(1,distance(item)/(height/2))*.38};
+        const opposite=box.lane==='left'?lanes.right:lanes.left;
+        const blockers=[...fixedRects,...opposite.map(bounds)];
+        const packed=packLane([...lane,candidate],blockers);
+        if(!packed)continue;
+        const idealY=Math.max(edge,Math.min(item.rect.top,bottom-size));
+        const idealBounds=bounds({...candidate,y:idealY});
+        const blocked=blockers.some(blocker=>overlaps(idealBounds,blocker));
+        const keepsLane=box.lane===previousLane;
+        const priority=2*Number(blocked)+Number(!keepsLane);
+        const overlap=lane.reduce((total,other)=>total+Math.max(0,
+          Math.min(item.rect.top+size+gap,other.rect.top+other.height+gap)-Math.max(item.rect.top,other.rect.top)),0);
+        if(!best||priority<best.priority||(priority===best.priority&&overlap<best.overlap))best={lane:box.lane,packed,priority,overlap};
+        if(!blocked&&(keepsLane||(!previousLane&&!overlap)))break;
+      }
+      if(best)lanes[best.lane]=best.packed;
     }
-    chosen.sort(order);
-    if(!chosen.length)return [];
-    const column=chosen[0].column||chosen[0].rect,maxWidth=Math.max(...chosen.map(item=>item.width));
-    const leftSide=column.right+28+maxWidth>width-edge&&column.left-28-maxWidth>=edge;
-    let next=edge;
-    for(const item of chosen){item.side='overlay';item.x=leftSide?edge:Math.max(edge,width-edge-item.width);item.y=Math.max(next,item.rect.top);next=item.y+item.height+gap;}
-    // Pack upward from the bottom if the preferred positions overflow.
-    let limit=bottom;
-    for(let i=chosen.length-1;i>=0;i--){const item=chosen[i];item.y=Math.min(item.y,limit-item.height);limit=item.y-gap;}
-    return chosen;
+    const chosen=[...lanes.left,...lanes.right].sort(order);
+    return [...chosen,...placed];
   };
   const ink=(color,dark=false)=>{
     if(!/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(color||''))return null;
@@ -43,5 +145,5 @@
     // Preserve hue, but replace pastel luminance with a legible writing color.
     return d<.025?(dark?'#d4d8e0':'#48505c'):`hsl(${Math.round(h)} 45% ${dark?76:32}%)`;
   };
-  root.HkReadingMargin={overlayLayout,connector,ink};
+  root.HkReadingMargin={overlayLayout,connector,ink,gutter,formatNote,isLongNote,openPosition,viewportPlacement};
 })(globalThis);

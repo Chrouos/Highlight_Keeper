@@ -12,5 +12,17 @@ vm.runInNewContext(fs.readFileSync(require.resolve('../share-link.js'),'utf8'),s
  const sha=await sandbox.HkShareLink.commitFilesToGithub({repo:'o/r',token:'secret',branch:'main'},[{path:'backup.json',content:'[]'}],'backup',{parentSha:'old'});
  assert.equal(sha,'new-commit');assert(paths.includes('GET /commits/old'));
  assert.equal(paths.filter(p=>p==='POST /git/commits').length,1);
+ for (const parentSha of ['old', null]) {
+  paths = [];
+  await assert.rejects(
+   sandbox.HkShareLink.commitFilesToGithub(
+    {repo:'o/r',token:'secret',branch:'main'},[{path:'backup.json',content:'[]'}],'backup',
+    {parentSha,beforeUpdateRef:async()=>{throw new Error('settings changed');}}
+   ),
+   /settings changed/
+  );
+  assert.ok(paths.includes('POST /git/commits'),'immutable Git objects had already been prepared');
+  assert.ok(!paths.some(path=>/^(PATCH|POST) \/git\/refs/.test(path)),'a cancelled sync must never publish a branch');
+ }
  console.log('Commit read fallback retains original parent and does not repeat writes');
 })().catch(e=>{console.error(e);process.exitCode=1});

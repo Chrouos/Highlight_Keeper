@@ -5,7 +5,7 @@
     const seen = new Set();
     const cards = (Array.isArray(value?.cards) ? value.cards : []).flatMap(card => {
       if (!card || typeof card.id !== 'string' || !card.id || seen.has(card.id)) return [];
-      if (!['quote','note'].includes(card.type) || (card.type === 'quote' && (typeof card.highlightId !== 'string' || !card.highlightId))) return [];
+      if (!['quote','note','context'].includes(card.type) || (card.type === 'quote' && (typeof card.highlightId !== 'string' || !card.highlightId))) return [];
       seen.add(card.id);
       return [{id:card.id, type:card.type, ...(card.type === 'quote' ? {highlightId:card.highlightId} : {}), text:typeof card.text === 'string' ? card.text : '', x:finite(card.x,20), y:finite(card.y,70), collapsed:Boolean(card.collapsed)}];
     });
