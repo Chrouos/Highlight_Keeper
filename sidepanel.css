@@ -145,6 +145,7 @@ textarea { width:100%; min-width:0; resize:vertical; border:1px solid var(--bord
 .status.is-error { background:var(--error-bg); color:var(--error-text); }
 .sync-notice { text-align:left; border:1px solid var(--border); background:transparent; color:var(--error-text); }
 .sync-notice:hover { background:var(--error-bg); }
+.sync-notice-detail { display:block; margin-top:2px; color:var(--muted, inherit); opacity:.85; font-size:11.5px; }
 .unsupported { border-top:1px solid var(--border); padding-top:12px; }
 .library-result { display:grid; gap:5px; padding:14px 0; border-bottom:1px solid var(--border); text-decoration:none; color:var(--text); overflow-wrap:anywhere; }
 .library-result strong { font-size:14px; font-weight:550; line-height:1.6; }

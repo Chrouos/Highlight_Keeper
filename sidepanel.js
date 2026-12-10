@@ -537,9 +537,23 @@ const renderSyncNotice = (syncState) => {
   const conflicts = syncState?.conflicts?.length || 0;
   const failed = syncState?.status === "error" && syncState.errorCode !== "remote-moved";
   els.syncNotice.hidden = !conflicts && !failed;
-  els.syncNotice.textContent = conflicts
-    ? t("sidebar.syncConflicts", { count: conflicts })
-    : failed ? t("sidebar.syncError") : "";
+  if (conflicts || !failed) {
+    els.syncNotice.textContent = conflicts ? t("sidebar.syncConflicts", { count: conflicts }) : "";
+    els.syncNotice.title = "";
+    return;
+  }
+  // 失敗時一併說明原因，不必先打開設定才知道發生什麼事。
+  const code = syncState.errorCode;
+  const reason = ["network-error", "network-timeout"].includes(code) ? t("manager.syncNetworkError")
+    : code === "remote-invalid" ? t("manager.syncRemoteInvalid")
+    : code === "repo-empty" ? t("manager.syncRepoEmpty")
+    : !syncState.errorMessage ? t("manager.syncNeedSettings")
+    : syncState.errorMessage;
+  const detail = document.createElement("span");
+  detail.className = "sync-notice-detail";
+  detail.textContent = reason.length > 120 ? `${reason.slice(0, 120)}…` : reason;
+  els.syncNotice.replaceChildren(t("sidebar.syncError"), detail);
+  els.syncNotice.title = reason;
 };
 
 const hasGuide = () => Boolean(state.context || state.guideTerms.length || state.guideHighlights.length);

@@ -6,7 +6,7 @@ require("../parsers.js");
 require("../auto-sync.js");
 
 const source = fs.readFileSync(require.resolve("../manager.js"), "utf8");
-const uploadCode = source.slice(source.indexOf("const commitFilesToGithub ="), source.indexOf("const savePageMetaTitles ="));
+const uploadCode = source.slice(source.indexOf("const commitFilesToGithub ="), source.indexOf("// 匯入時把整頁換成備份版本"));
 const listCode = source.slice(source.indexOf("const fetchGithubIndex ="), source.indexOf("// 下載並匯入單一分類檔"));
 const pages = [{ url: "https://example.com/local", entries: [{ text: "Local" }] }];
 const otherPage = { url: "https://example.com/other", entries: [{ text: "Other device" }] };

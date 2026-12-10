@@ -2389,78 +2389,50 @@ const uploadHighlightsToGithub = async () => {
   }
 };
 
-const savePageMetaTitles = async (updates) => {
-  if (!Object.keys(updates).length) return;
-  const stored = await chrome.storage.local.get(PAGE_META_KEY);
-  const current = stored[PAGE_META_KEY] || {};
-  await chrome.storage.local.set({
-    [PAGE_META_KEY]: {
-      ...current,
-      ...updates,
-    },
-  });
-};
-
-// 還原 AI 摘要與心智圖（v2 備份才有；只覆蓋有帶資料的頁面）。
-const saveNotesAndMindmaps = async (noteUpdates, mindmapUpdates) => {
-  if (!Object.keys(noteUpdates).length && !Object.keys(mindmapUpdates).length) {
-    return;
-  }
-  const stored = await chrome.storage.local.get([
-    GENERATED_NOTES_KEY,
-    MINDMAP_KEY,
-  ]);
-  const nextNotes = { ...(stored[GENERATED_NOTES_KEY] || {}), ...noteUpdates };
-  const nextMaps = { ...(stored[MINDMAP_KEY] || {}), ...mindmapUpdates };
-  await chrome.storage.local.set({
-    [GENERATED_NOTES_KEY]: nextNotes,
-    [MINDMAP_KEY]: nextMaps,
-  });
-};
-
-const savePersonalNotes = async (personalNoteUpdates) => {
-  if (!Object.keys(personalNoteUpdates).length) return;
-  const stored = await chrome.storage.local.get(PERSONAL_NOTES_KEY);
-  await chrome.storage.local.set({
-    [PERSONAL_NOTES_KEY]: {
-      ...(stored[PERSONAL_NOTES_KEY] || {}),
-      ...personalNoteUpdates,
-    },
-  });
-};
-
-// 從一批已決定要匯入的頁面，組出 meta（title+tags）／notes／mindmaps 並寫入。
+// 匯入時把整頁換成備份版本：備份沒有的欄位（摘要、心智圖、筆記、工作桌）也要清掉，
+// 否則「覆蓋本機版本」後本機仍殘留舊資料，下次匯入又被判定為不同。
 const applyImportedPageExtras = async (pages) => {
-  const metaUpdates = {};
-  const noteUpdates = {};
-  const mindmapUpdates = {};
-  const personalNoteUpdates = {};
-  const deskUpdates = {};
+  if (!pages.length) return;
+  const stored = await chrome.storage.local.get([PAGE_META_KEY, GENERATED_NOTES_KEY, MINDMAP_KEY, PERSONAL_NOTES_KEY, "hkReadingDesks"]);
+  const meta = { ...(stored[PAGE_META_KEY] || {}) };
+  const notes = { ...(stored[GENERATED_NOTES_KEY] || {}) };
+  const maps = { ...(stored[MINDMAP_KEY] || {}) };
+  const personal = { ...(stored[PERSONAL_NOTES_KEY] || {}) };
+  const deskOperations = [];
+  const now = Date.now();
   pages.forEach((page) => {
-    const metaEntry = { ...(state.meta[page.url] || {}) };
-    let touched = false;
-    if (page.title) {
-      metaEntry.title = page.title;
-      touched = true;
+    const tags = Array.isArray(page.tags) ? page.tags : [];
+    if (page.title || tags.length || meta[page.url]) {
+      meta[page.url] = { ...(meta[page.url] || {}), title: page.title || meta[page.url]?.title || "", tags, updatedAt: now };
     }
-    if (Array.isArray(page.tags) && page.tags.length) {
-      metaEntry.tags = page.tags;
-      touched = true;
-    }
-    if (touched) metaUpdates[page.url] = metaEntry;
-    if (page.readingDesk) deskUpdates[page.url] = page.readingDesk;
-    if (page.note) noteUpdates[page.url] = page.note;
-    if (page.mindmap) mindmapUpdates[page.url] = page.mindmap;
-    if (typeof page.personalNote === "string") {
-      personalNoteUpdates[page.url] = { text: page.personalNote, updatedAt: Date.now() };
-    }
+    if (page.note) notes[page.url] = page.note; else delete notes[page.url];
+    if (page.mindmap) maps[page.url] = page.mindmap; else delete maps[page.url];
+    if (typeof page.personalNote === "string") personal[page.url] = { text: page.personalNote, updatedAt: now };
+    else delete personal[page.url];
+    if (page.readingDesk) deskOperations.push({ pageKey: page.url, value: page.readingDesk });
+    else if (stored.hkReadingDesks?.[page.url]) deskOperations.push({ pageKey: page.url, value: null });
   });
-  await savePageMetaTitles(metaUpdates);
-  await saveNotesAndMindmaps(noteUpdates, mindmapUpdates);
-  await savePersonalNotes(personalNoteUpdates);
-  if (Object.keys(deskUpdates).length) {
-    await writeDeskBatch(Object.entries(deskUpdates).map(([pageKey,value]) => ({pageKey,value})));
-  }
+  await chrome.storage.local.set({
+    [PAGE_META_KEY]: meta,
+    [GENERATED_NOTES_KEY]: notes,
+    [MINDMAP_KEY]: maps,
+    [PERSONAL_NOTES_KEY]: personal,
+  });
+  await writeDeskBatch(deskOperations);
+};
+
+// 本機與備份是否為同一份內容；工作桌先正規化，與寫入時的格式一致。
+const deskCardsJson = (desk) => JSON.stringify(desk ? (window.HkReadingDesk?.normalize(desk).cards ?? desk.cards ?? []) : []);
+const isSameAsLocal = (existing, page) => {
+  const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+  const localMeta = existing[PAGE_META_KEY]?.[page.url] || {};
+  return same(existing[page.url] || [], page.entries || []) &&
+    same(localMeta.tags || [], page.tags || []) &&
+    (!page.title || localMeta.title === page.title) &&
+    same(window.HkAutoSync.exportNote(existing[GENERATED_NOTES_KEY]?.[page.url]), window.HkAutoSync.exportNote(page.note)) &&
+    same(existing[MINDMAP_KEY]?.[page.url] || null, page.mindmap || null) &&
+    (existing[PERSONAL_NOTES_KEY]?.[page.url]?.text || "") === (page.personalNote || "") &&
+    deskCardsJson(existing.hkReadingDesks?.[page.url]) === deskCardsJson(page.readingDesk);
 };
 
 const applyGithubBackupPages = async (pages) => {
@@ -2485,19 +2457,7 @@ const applyGithubBackupPages = async (pages) => {
     "hkReadingDesks",
   ]);
   const overlapping = uniquePages.filter((page) => hasLocalPageData(existing, page.url));
-  const toSortedJson = (value) => JSON.stringify(value ?? null);
-  const isSameEntries = (currentEntries, nextEntries) =>
-    toSortedJson(currentEntries) === toSortedJson(nextEntries);
-  const identical = overlapping.filter((page) =>
-    isSameEntries(existing[page.url] || [], page.entries) &&
-    toSortedJson(existing.hkReadingDesks?.[page.url]) === toSortedJson(page.readingDesk) &&
-    toSortedJson(window.HkAutoSync.exportNote(existing[GENERATED_NOTES_KEY]?.[page.url])) === toSortedJson(window.HkAutoSync.exportNote(page.note)) &&
-    toSortedJson(existing[MINDMAP_KEY]?.[page.url] || null) === toSortedJson(page.mindmap || null) &&
-    (typeof page.personalNote !== "string" || existing[PERSONAL_NOTES_KEY]?.[page.url]?.text === page.personalNote) &&
-    (!(page.title || (Array.isArray(page.tags) && page.tags.length)) ||
-      (existing[PAGE_META_KEY]?.[page.url]?.title === page.title &&
-       toSortedJson(existing[PAGE_META_KEY]?.[page.url]?.tags || []) === toSortedJson(page.tags || [])))
-  );
+  const identical = overlapping.filter((page) => isSameAsLocal(existing, page));
   const changed = overlapping.filter(
     (page) => !identical.includes(page)
   );
