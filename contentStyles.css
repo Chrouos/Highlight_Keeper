@@ -3002,15 +3002,31 @@
   max-height: min(280px, 40vh);
   overflow-y: auto;
   overscroll-behavior: contain;
-  background: #282c35;
-  color: #f0f2f7;
-  border: 1px dashed #75829e;
-  border-radius: 7px;
-  box-shadow: 0 4px 14px #0000000c;
-  font-size: 13px;
-  line-height: 1.7;
+  padding: 9px 11px 10px;
+  background: color-mix(in srgb, var(--annotation-color, #e8edf8) 16%, light-dark(#fff, #252932));
+  color: light-dark(#2b3242, #e4e9f3);
+  border: 1px dashed light-dark(#8b95a9, #75829e);
+  border-left: 3px solid var(--annotation-color, #e8edf8);
+  border-radius: 8px;
+  box-shadow: 0 4px 14px #28374d1f, 0 1px 3px #28374d14;
+  font-size: 14px;
+  line-height: 1.6;
   white-space: pre-wrap;
   animation: hk-note-preview-appear 130ms ease-out;
+}
+.hk-note-preview-quote {
+  margin: 0 0 5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 10px;
+  line-height: 1.5;
+  color: light-dark(#656e80, #a9b3c7);
+}
+/* The passage paired with the hovered or opened note. */
+.hk-highlight.hk-highlight-linked {
+  outline: 2px solid light-dark(#425fba, #acbfff) !important;
+  outline-offset: 1px;
 }
 .hk-note-tooltip.is-interactive { pointer-events: auto; }
 .hk-note-tooltip.is-draggable { pointer-events: auto; cursor: grab; touch-action: none; }
@@ -3021,15 +3037,11 @@
   padding: 3px 0;
   border: 0;
   background: transparent;
-  color: #425fba;
+  color: light-dark(#425fba, #acbfff);
   font: inherit;
   font-size: 12px;
   cursor: pointer;
 }
 .hk-note-preview-edit:focus-visible { outline: 2px solid #425fba; outline-offset: 2px; }
 @keyframes hk-note-preview-appear { from {opacity:0} to {opacity:1} }
-@media(prefers-color-scheme:dark) {
-  .hk-note-tooltip {background:#282c35;color:#dce1ec;border-color:#75829e;}
-  .hk-note-preview-edit {color:#acbfff;}
-}
 @media(prefers-reduced-motion:reduce) { .hk-note-tooltip {animation:none;} }

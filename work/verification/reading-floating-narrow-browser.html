@@ -1,0 +1,53 @@
+<!doctype html><html lang="zh-Hant"><meta charset="utf-8"><title>Narrow window annotation checks</title>
+<style>body{margin:0;font:16px/1.65 system-ui;color:#1f2328}article{position:absolute;left:34px;top:30px;width:560px}mark{background:#fff3b0}#results{position:fixed;bottom:0;left:0;margin:0;font-size:11px}</style>
+<article><h2>One workflow per turn</h2><p>With agentic coding, the best answer to your problem may involve more than one model. Instead of picking a single model for each prompt, Copilot Fusion picks a plan: <mark id="a">a workflow pattern, plus a model and a reasoning effort for each role in it.</mark></p><p>利用智能體編碼，解決問題的最佳方案可能涉及多個模型。而是選擇一個方案：一個工作流程模式，以及其中每個角色的模型和推理過程。</p><ul><li><mark id="b" style="background:#dfeefc">Single: one model handles the turn.</mark> Most turns end here.</li><li><mark id="c" style="background:#dff2e0">Cascade: an efficient model attempts the task,</mark> then a read-only judge scores the result from 1 to 5.</li></ul></article><pre id="results">RUNNING</pre>
+<script src="../../reading-margin-layout.js"></script><script>
+let marginRoot;const attach=Element.prototype.attachShadow;Element.prototype.attachShadow=function(o){const r=attach.call(this,o);if(this.id==='hk-reading-margin')marginRoot=r;return r};
+// The check runner uses a wide window, so report the width of a small one.
+Object.defineProperty(window,'innerWidth',{configurable:true,value:632});
+const entries=[
+  {id:'a',text:'a workflow pattern, plus a model and a reasoning effort for each role in it.',note:'Single\n單一模型直接完成\n\nCascade\n高效率模型先回答，Judge 判斷是否需要更強模型\n\nCritique\n多個模型平行審查，再由原模型修正',color:'#fff3b0'},
+  {id:'b',text:'Single: one model handles the turn.',note:'大多數情況到這裡就結束',color:'#dfeefc'},
+  {id:'c',text:'Cascade: an efficient model attempts the task,',note:'先便宜、再升級',color:'#dff2e0'}];
+window.chrome={storage:{onChanged:{addListener(){}}}};window.HkI18n={t:k=>k};
+window.HkDeskBridge={key:()=>'fixture',pageTheme:()=>location.hash.includes('dark')?'dark':'light',highlights:async()=>entries,anchors:ids=>ids.map(id=>{const mark=document.getElementById(id),r=mark.getBoundingClientRect(),c=document.querySelector('article').getBoundingClientRect();return{id,rect:{left:r.left,right:r.right,top:r.top,bottom:r.bottom},column:{left:c.left,right:c.right},fragments:[...mark.getClientRects()]}})};
+window.HkReadingDeskUI={preferences:()=>({mode:'auto'}),annotationState:()=>({pinnedIds:[],obstacles:[]}),pin:async()=>{}};
+</script><script src="../../reading-annotations.js"></script><script>
+(async()=>{
+  const wait=ms=>new Promise(r=>setTimeout(r,ms)),out=document.querySelector('#results');
+  const all=selector=>[...marginRoot.querySelectorAll(selector)];
+  const check=(value,message)=>{if(!value)throw Error(message);};
+  try{
+    await wait(300);
+    const column=document.querySelector('article').getBoundingClientRect();
+    check(all('.thought').length===0,'a narrow window must not open cards over the article');
+    check(all('.marker').length===3,'each note needs a marker');
+    check(all('.marker').every(node=>node.getBoundingClientRect().left>=column.right&&node.getBoundingClientRect().right<=innerWidth),'markers must sit in the page margin');
+    all('.marker')[0].click();await wait(250);
+    if(location.hash.includes('open')){out.remove();return;}
+    let cards=all('.thought');
+    check(cards.length===1&&cards[0].querySelector('.text').textContent===entries[0].note,'a marker opens its own note');
+    const card=cards[0].getBoundingClientRect(),source=document.querySelector('#a').getBoundingClientRect();
+    check(card.top>=source.bottom||card.bottom<=source.top,'the open note covers its highlight');
+    // Headless virtual time can stall the fade, so measure the settled card.
+    cards[0].style.transition='none';
+    const style=getComputedStyle(cards[0]);
+    check(style.opacity==='1'&&!/\/\s*0?\.\d|rgba\(.*,\s*0?\.\d+\)/.test(style.backgroundColor),'the card background must be opaque');
+    check(style.backdropFilter==='none','the card must not blur the page');
+    all('.marker')[1].click();await wait(300);
+    cards=all('.thought');
+    check(cards.length===1&&cards[0].querySelector('.text').textContent===entries[1].note,'only one note stays open');
+    document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));await wait(300);
+    check(all('.thought').length===0,'Escape closes the note');
+    all('.marker')[2].click();await wait(300);
+    document.body.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));await wait(300);
+    check(all('.thought').length===0,'pressing the page closes the note');
+    all('.marker')[2].click();await wait(300);
+    all('.collapse')[0].click();await wait(300);
+    check(all('.thought').length===0&&all('.marker').length===3,'collapsing returns to the marker');
+    Object.defineProperty(window,'innerWidth',{configurable:true,value:1280});window.dispatchEvent(new Event('resize'));await wait(200);
+    check(all('.marker').length===0&&all('.thought').length===3,'widening the window restores the margin cards');
+    out.textContent='PASS: narrow windows use markers, one opaque note at a time, and restore cards when wide';
+  }catch(error){out.textContent='FAIL: '+error.message;}
+})();
+</script></html>

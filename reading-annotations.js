@@ -7,28 +7,45 @@
   let savedPreferences={},preferencesReady=!chrome.storage.local?.get,preferenceChanged=false;
   chrome.storage.local?.get('hkReadingPreferences').then(stored=>{if(!preferenceChanged)savedPreferences=stored.hkReadingPreferences||{};preferencesReady=true;queue();}).catch(()=>{preferencesReady=true;queue();});
   const notes=new Map(),manualPositions=new Map(),collapsedIds=new Set();
-  const dragPositions=new Map();
+  const dragPositions=new Map(),markers=new Map();
+  // The one note opened from a marker while the page has no room for cards.
+  let openId=null,hoveredId=null,crowded=false;
+  const linkedIds=new Set();
   const host=document.createElement('div');host.id='hk-reading-margin';
   const shadow=host.attachShadow({mode:'closed'});
   const style=document.createElement('style');style.textContent=`
     :host{all:initial;position:fixed!important;inset:0!important;pointer-events:none!important;z-index:2147483644!important;color-scheme:light dark}
     *{box-sizing:border-box}
-    .margin{--paper:light-dark(#fafbfe,#252932);--ink:light-dark(#495267,#dce3f1);--sub:light-dark(#7b8495,#a1acc2);--line:light-dark(#b5bfd4,#65728d);--blue:light-dark(#425fba,#acbfff);font:13px/1.8 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang TC',sans-serif;color:var(--ink)}
-    .thought{--annotation-ink:light-dark(var(--annotation-ink-light,var(--ink)),var(--annotation-ink-dark,var(--ink)));position:fixed;pointer-events:auto;opacity:var(--note-opacity,1);transition:opacity 160ms ease,transform 160ms ease,background-color 160ms ease;overflow:auto;overscroll-behavior:contain;background-color:light-dark(color-mix(in srgb,var(--annotation-color,#e8edf8) 24%,transparent),color-mix(in srgb,color-mix(in srgb,var(--annotation-color,#e8edf8) 20%,#252932) 42%,transparent));background-image:radial-gradient(ellipse at 18% 0%,light-dark(#ffffff35,#ffffff18),transparent 58%);backdrop-filter:blur(4px) saturate(1.15);-webkit-backdrop-filter:blur(4px) saturate(1.15);box-shadow:inset 0 1px 1px #ffffff90,inset 0 -1px 2px #ffffff30,0 5px 18px #28374d1a,0 1px 4px #28374d12;border:1px solid light-dark(#ffffffc7,#ffffff40);border-radius:16px;padding:9px 11px 10px;cursor:grab;touch-action:pan-y}
+    .margin{--paper:light-dark(#fafbfe,#252932);--ink:light-dark(#2b3242,#e4e9f3);--sub:light-dark(#656e80,#a9b3c7);--line:light-dark(#b5bfd4,#65728d);--blue:light-dark(#425fba,#acbfff);font:13px/1.8 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang TC',sans-serif;color:var(--ink)}
+    .thought{--tint:color-mix(in srgb,var(--annotation-color,#e8edf8) 16%,light-dark(#fff,#252932));position:fixed;pointer-events:auto;transition:opacity 160ms ease,transform 160ms ease;overflow:auto;overscroll-behavior:contain;background-color:var(--tint);box-shadow:0 4px 14px #28374d1f,0 1px 3px #28374d14;border:1px solid light-dark(#d9deea,#454d5e);border-left:3px solid var(--annotation-color,#e8edf8);border-radius:8px;padding:9px 11px 10px;cursor:grab;touch-action:pan-y}
     .thought.dragging{cursor:grabbing;user-select:none}
-    .thought:hover,.thought:focus-within,.thought.emphasized{opacity:1;background-color:light-dark(color-mix(in srgb,var(--annotation-color,#e8edf8) 88%,transparent),color-mix(in srgb,color-mix(in srgb,var(--annotation-color,#e8edf8) 20%,#252932) 94%,transparent));backdrop-filter:blur(14px) saturate(1.15);-webkit-backdrop-filter:blur(14px) saturate(1.15)}
     .thought.emphasized{transform:scale(1.025);transform-origin:var(--note-origin,right top);z-index:1}
     .thought.entering,.thought.leaving{opacity:0}
     .label{position:absolute;right:2px;top:1px;display:flex}.label>span{display:none}
-    .pin,.collapse{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border:0;border-radius:4px;background:transparent;color:var(--annotation-ink);cursor:pointer;padding:4px}
+    .pin,.collapse{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border:0;border-radius:4px;background:transparent;color:var(--sub);cursor:pointer;padding:4px}
     .collapse{font:18px/1 -apple-system,BlinkMacSystemFont,sans-serif}
     .pin:hover,.collapse:hover{background:light-dark(#edf1fb,#303b50)}.pin:focus-visible,.collapse:focus-visible{outline:2px solid var(--blue);outline-offset:2px}.pin:disabled{opacity:.5;cursor:default}.pin svg{width:16px;height:16px;pointer-events:none}
     .quote{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:0 44px 5px 0;padding:0;max-height:18px;font:10px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang TC",sans-serif;color:var(--sub)}
-    .text{margin:0;padding:0;white-space:pre-wrap;overflow-wrap:anywhere;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang TC",sans-serif;font-size:var(--reader-font,14px);line-height:1.6;letter-spacing:normal;color:var(--annotation-ink)}
+    .text{margin:0;padding:0;white-space:pre-wrap;overflow-wrap:anywhere;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang TC",sans-serif;font-size:var(--reader-font,14px);line-height:1.6;letter-spacing:normal;color:var(--ink)}
     .thought.long{padding:10px 12px}
+    .thought.open{z-index:2}
+    .summary{display:none;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:var(--reader-font,14px);line-height:1.5;color:var(--ink)}
+    .thought.compact{padding:6px 11px 7px;overflow:hidden;cursor:pointer}
+    .thought.compact .text{display:none}.thought.compact .summary{display:block}
+    .thought.compact .quote{margin:0 0 1px}
+    .thought.compact .label{top:1px;right:2px}
+    .thought.compact:not(:hover):not(:focus-within) .label{opacity:0}
+    .thought.compact:hover .quote,.thought.compact:focus-within .quote{margin-right:44px}
+    .thought:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+    .thought.linked{border-color:var(--blue);border-left-color:var(--annotation-color,#e8edf8)}
+    .marker{position:fixed;display:flex;align-items:center;justify-content:center;width:24px;height:24px;margin:0;padding:0;pointer-events:auto;border:1px solid light-dark(#0000002e,#ffffff40);border-radius:7px;background:var(--annotation-color,#e8edf8);color:#2b3242;box-shadow:0 1px 4px #28374d26;cursor:pointer}
+    .marker svg{width:14px;height:14px;pointer-events:none}
+    .marker:hover,.marker.linked,.marker[aria-expanded=true]{border-color:var(--blue)}.marker:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
     .thought.long .label{top:3px;right:3px}
     .connectors{position:fixed;inset:0;pointer-events:none;overflow:visible;color:var(--line)}
     .connector{fill:none;stroke:currentColor;stroke-width:1.3;stroke-linecap:round;stroke-dasharray:4 5;opacity:.8}
+    .connectors.focused .connector:not(.linked){opacity:.2!important}
+    .connector.linked{stroke-width:2;stroke-dasharray:none;opacity:1!important}
     .connector-backdrop{fill:none;stroke:light-dark(#fafbfe,#252932);stroke-width:7;opacity:.75;filter:blur(2px)}
     .arrow-tip{fill:none;stroke:currentColor;stroke-width:1.2;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:none}
     @media(prefers-reduced-motion:reduce){.thought{transition:none}.thought.emphasized{transform:none}}
@@ -42,6 +59,22 @@
     if(frame||frameFallback)return;
     const paint=()=>{if(frame)cancelAnimationFrame(frame);clearTimeout(frameFallback);frame=0;frameFallback=0;render();};
     frame=requestAnimationFrame(paint);frameFallback=setTimeout(paint,60);
+  };
+  // Pair each note with its passage by outline and line, since notes often share a color.
+  const updateLinks=()=>{
+    const ids=new Set([emphasizedId,hoveredId,openId].filter(Boolean));
+    const marks=id=>document.querySelectorAll(`.hk-highlight[data-highlight-id="${CSS.escape(id)}"]`);
+    for(const id of linkedIds)if(!ids.has(id)){marks(id).forEach(mark=>mark.classList.remove('hk-highlight-linked'));linkedIds.delete(id);}
+    for(const id of ids){marks(id).forEach(mark=>mark.classList.add('hk-highlight-linked'));linkedIds.add(id);}
+    for(const [id,record]of notes)record.node.classList.toggle('linked',ids.has(id));
+    for(const [id,node]of markers)node.classList.toggle('linked',ids.has(id));
+    let focused=false;
+    for(const line of svg.querySelectorAll('.connector')){const linked=ids.has(line.dataset.id);line.classList.toggle('linked',linked);focused||=linked;}
+    svg.classList.toggle('focused',focused);
+  };
+  const bindHover=(node,id)=>{
+    node.addEventListener('mouseenter',()=>{hoveredId=id;updateLinks();});
+    node.addEventListener('mouseleave',()=>{if(hoveredId===id){hoveredId=null;updateLinks();}});
   };
   const leave=(id,record)=>{
     if(record.leaving)return;record.leaving=true;record.node.classList.add('leaving');
@@ -109,9 +142,14 @@
     const path=document.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('d','m16 3 5 5-4 1-4 5v4l-3-3-6 6 6-6-3-3h4l5-4 1-4Z');icon.append(path);pin.append(icon);
     const quote=document.createElement('p');quote.className='quote';quote.textContent=entry.text||'';
     const text=document.createElement('p');text.className='text';text.textContent=entry.note;
-    heading.append(label,collapse,pin);node.append(heading,quote,text);root.append(node);
-    const record={node,text,quote,entry,leaving:false};
-    collapse.addEventListener('click',event=>{event.stopPropagation();collapsedIds.add(record.entry.id);queue();});
+    const summary=document.createElement('p');summary.className='summary';
+    heading.append(label,collapse,pin);node.append(heading,quote,summary,text);root.append(node);
+    const record={node,text,quote,summary,entry,leaving:false};
+    const expand=()=>{if(!record.entry.compact&&!record.entry.peek)return;openId=record.entry.id;queue();};
+    node.addEventListener('click',event=>{if(!event.target.closest('button'))expand();});
+    node.addEventListener('keydown',event=>{if(event.target===node&&(event.key==='Enter'||event.key===' ')){event.preventDefault();expand();}});
+    bindHover(node,entry.id);
+    collapse.addEventListener('click',event=>{event.stopPropagation();if(openId===record.entry.id)openId=null;else collapsedIds.add(record.entry.id);queue();});
     const pinNow=async()=>{
       if(pin.disabled)return;
       pin.disabled=true;
@@ -134,12 +172,35 @@
     setTimeout(()=>node.classList.remove('entering'),20);
     return record;
   };
-  const measure=(item,{long,width},fontSize)=>{
-    const node=document.createElement('article');node.className='thought'+(long?' long':'');
+  const annotationColor=color=>/^#[0-9a-f]{3,8}$/i.test(color||'')?color:'#e8edf8';
+  const renderMarkers=list=>{
+    const active=new Set(list.map(item=>item.id));
+    for(const [id,node]of markers)if(!active.has(id)){node.remove();markers.delete(id);}
+    for(const item of list){
+      let node=markers.get(item.id);
+      if(!node){
+        node=document.createElement('button');node.type='button';node.className='marker';
+        const icon=document.createElementNS('http://www.w3.org/2000/svg','svg');
+        for(const [name,value]of Object.entries({viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','stroke-width':'2','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'}))icon.setAttribute(name,value);
+        const path=document.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('d','M4 5h16v11H11l-5 4v-4H4Z M8 9h8 M8 12h5');icon.append(path);node.append(icon);
+        node.addEventListener('click',event=>{event.stopPropagation();bridge.hidePreview?.();openId=openId===item.id?null:item.id;queue();});
+        for(const type of ['pointerdown','mousedown','mouseup','keyup'])node.addEventListener(type,event=>event.stopPropagation());
+        bindHover(node,item.id);root.append(node);markers.set(item.id,node);
+      }
+      node.title=tr('marginThought');node.setAttribute('aria-label',`${tr('marginThought')}: ${item.text||''}`);
+      node.setAttribute('aria-expanded',String(item.id===openId));
+      node.style.setProperty('--annotation-color',annotationColor(item.color));
+      node.style.left=item.x+'px';node.style.top=item.y+'px';
+    }
+  };
+  const summarize=note=>note.replace(/^AI:\s*/,'').replace(/\s+/g,' ').trim();
+  const measure=(item,{long,width,compact},fontSize)=>{
+    const node=document.createElement('article');node.className='thought'+(long?' long':'')+(compact?' compact':'');
     node.style.cssText=`left:-10000px;top:0;width:${width}px;visibility:hidden;--reader-font:${fontSize}px`;
     const quote=document.createElement('p');quote.className='quote';quote.textContent=item.text||'';
     const text=document.createElement('p');text.className='text';text.textContent=item.note;
-    node.append(quote,text);root.append(node);
+    const summary=document.createElement('p');summary.className='summary';summary.textContent=summarize(item.note);
+    node.append(quote,summary,text);root.append(node);
     const height=Math.ceil(node.getBoundingClientRect().height);node.remove();return height;
   };
   const render=()=>{
@@ -168,12 +229,22 @@
     });
     const previousLanes=layoutWidth===innerWidth?new Map([...notes].filter(([,record])=>!record.leaving).map(([id,record])=>[id,record.entry.lane])):undefined;
     layoutWidth=innerWidth;
-    const layout=HkReadingMargin.overlayLayout(candidates,{width:innerWidth,height:innerHeight,pinnedIds:state.pinnedIds,obstacles:state.obstacles,contextRect:state.contextRect,previousLanes,reservedBottom,automatic:settings.mode!=='hover',measure:(item,box)=>measure(item,box,settings.fontSize||14)});
+    const placedItems=HkReadingMargin.overlayLayout(candidates,{openId,wasCrowded:crowded,width:innerWidth,height:innerHeight,pinnedIds:state.pinnedIds,obstacles:state.obstacles,contextRect:state.contextRect,previousLanes,reservedBottom,automatic:settings.mode!=='hover',measure:(item,box)=>measure(item,box,settings.fontSize||14)});
+    crowded=placedItems.some(item=>item.crowded);
+    if(!placedItems.some(item=>item.id===openId&&(item.side==='open'||item.crowded)))openId=null;
+    // Hovering a passage expands its summary in place, without moving the other cards.
+    const layout=placedItems.filter(item=>item.side!=='marker').map(item=>{
+      if(!item.compact||item.id!==emphasizedId)return item;
+      const limit=innerHeight-reservedBottom,full=Math.min(measure(item,{...item,compact:false},settings.fontSize||14),limit-16);
+      return {...item,compact:false,peek:true,height:full,y:Math.max(16,Math.min(item.y,limit-full))};
+    });
+    renderMarkers(placedItems.filter(item=>item.side==='marker'));
     const active=new Set(layout.map(item=>item.id));
     for(const [id,record]of notes)if(!active.has(id)){
       dragPositions.delete(id);
       if(layout.length||collapsedIds.has(id)||manualPositions.has(id)){clearTimeout(record.timer);record.node.remove();notes.delete(id);}else leave(id,record);
     }
+    if(hoveredId&&!active.has(hoveredId)&&!markers.has(hoveredId))hoveredId=null;
     svg.replaceChildren();
     const defs=document.createElementNS('http://www.w3.org/2000/svg','defs');
     const marker=document.createElementNS('http://www.w3.org/2000/svg','marker');
@@ -184,21 +255,22 @@
       let record=notes.get(item.id);if(!record){record=make(item);notes.set(item.id,record);}
       clearTimeout(record.timer);record.leaving=false;record.node.classList.remove('leaving');record.entry=item;
       if(record.text.textContent!==item.note)record.text.textContent=item.note;
-      record.node.style.setProperty('--note-opacity',item.opacity);
-      record.node.style.setProperty('--annotation-ink-light',HkReadingMargin.ink(item.color)||'var(--ink)');record.node.style.setProperty('--annotation-ink-dark',HkReadingMargin.ink(item.color,true)||'var(--ink)');record.node.style.setProperty('--annotation-color',/^#[0-9a-f]{3,8}$/i.test(item.color||'')?item.color:'#e8edf8');record.quote.title=item.text||'';record.node.style.setProperty('--reader-font',(settings.fontSize||14)+'px');record.node.classList.toggle('long',item.long);record.quote.textContent=item.text||'';record.node.dataset.side=item.side;record.node.style.left=item.x+'px';record.node.style.top=item.y+'px';record.node.style.width=item.width+'px';record.node.style.maxHeight=item.height+'px';
+      record.summary.textContent=summarize(item.note);record.node.classList.toggle('compact',Boolean(item.compact));record.node.tabIndex=item.crowded?0:-1;
+      record.node.style.setProperty('--annotation-color',annotationColor(item.color));record.node.classList.toggle('open',item.side==='open');record.quote.title=item.text||'';record.node.style.setProperty('--reader-font',(settings.fontSize||14)+'px');record.node.classList.toggle('long',item.long);record.quote.textContent=item.text||'';record.node.dataset.side=item.side;record.node.style.left=item.x+'px';record.node.style.top=item.y+'px';record.node.style.width=item.width+'px';record.node.style.maxHeight=item.height+'px';
       record.node.style.setProperty('--note-origin',item.rect&&item.x<item.rect.left?'right center':'left center');
-      const geometry=HkReadingMargin.connector(item);
+      const geometry=item.side==='open'?null:HkReadingMargin.connector(item);
       if(geometry){
         const background=document.createElementNS('http://www.w3.org/2000/svg','path');background.classList.add('connector-backdrop');background.setAttribute('d',geometry.path);svg.append(background);
-        const line=document.createElementNS('http://www.w3.org/2000/svg','path');line.classList.add('connector');
+        const line=document.createElementNS('http://www.w3.org/2000/svg','path');line.classList.add('connector');line.dataset.id=item.id;
         if(/^#[0-9a-f]{3,8}$/i.test(item.color||''))line.style.color=`light-dark(${HkReadingMargin.ink(item.color)||'var(--line)'},${HkReadingMargin.ink(item.color,true)||'var(--line)'})`;
         line.style.opacity=item.opacity*.8;background.style.opacity=item.opacity*.5;line.setAttribute('d',geometry.path);line.setAttribute('marker-end','url(#hk-margin-arrow)');svg.append(line);
       }
     }
+    updateLinks();
   };
   const reload=async()=>{
     const seq=++version,source=bridge.key();
-    if(source!==key){emphasizedId=null;manualPositions.clear();dragPositions.clear();collapsedIds.clear();for(const record of notes.values()){clearTimeout(record.timer);record.node.remove();}notes.clear();svg.replaceChildren();items=[];key=source;}
+    if(source!==key){emphasizedId=null;openId=null;hoveredId=null;renderMarkers([]);updateLinks();manualPositions.clear();dragPositions.clear();collapsedIds.clear();for(const record of notes.values()){clearTimeout(record.timer);record.node.remove();}notes.clear();svg.replaceChildren();items=[];key=source;}
     try{const entries=await bridge.highlights(source);if(seq!==version||source!==bridge.key())return;items=(Array.isArray(entries)?entries:[]).filter(item=>typeof item.note==='string'&&item.note.trim());queue();}catch(_error){}
   };
   globalThis.HkPageAnnotations={
@@ -213,15 +285,20 @@
     },
     emphasize:id=>{
       notes.get(emphasizedId)?.node.classList.remove('emphasized');
+      if(emphasizedId)queue();
       emphasizedId=null;
       const record=notes.get(id);
-      if(!record||record.leaving||collapsedIds.has(id)||key!==bridge.key())return false;
+      if(!record||record.leaving||collapsedIds.has(id)||key!==bridge.key()){updateLinks();return false;}
       emphasizedId=id;
       record.node.classList.add('emphasized');
+      updateLinks();queue();
       return true;
     },
     reveal:id=>{if(key===bridge.key()&&collapsedIds.delete(id))queue();},
   };
+  const closeOpen=()=>{if(openId){openId=null;queue();}};
+  document.addEventListener('pointerdown',event=>{if(!event.composedPath().includes(host))closeOpen();},true);
+  document.addEventListener('keydown',event=>{if(event.key==='Escape')closeOpen();},true);
   document.addEventListener('visibilitychange',queue);
   window.addEventListener('scroll',event=>{if(!event.target?.closest?.('#hk-note-tooltip'))queue();},{passive:true,capture:true});
   window.addEventListener('resize',queue,{passive:true});window.addEventListener('hk-reading-desk-change',()=>{queue();});

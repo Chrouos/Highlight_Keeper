@@ -26,7 +26,7 @@ if(process.argv.includes('--browser')){
   const chrome=candidates.find(existsSync);
   if(!chrome){console.error('Chrome not found. Set CHROME_BIN to its executable path.');process.exit(1);}
   const temporary=mkdtempSync(join(tmpdir(),'hk-verification-'));
-  const cases=['reading-desk-browser.html','reading-floating-browser.html','reading-floating-dense-browser.html','reading-floating-collapse-browser.html','sidebar-structure-browser.html','interface-layout.html','highlight-menu-viewport.html','highlight-menu-layout.html'];
+  const cases=['reading-desk-browser.html','reading-floating-browser.html','reading-floating-dense-browser.html','reading-floating-collapse-browser.html','reading-floating-narrow-browser.html','sidebar-structure-browser.html','interface-layout.html','highlight-menu-viewport.html','highlight-menu-layout.html'];
   try{
     for(const [index,file]of cases.entries()){
       const html=run(chrome,['--headless','--allow-file-access-from-files','--disable-gpu','--no-first-run','--no-default-browser-check','--user-data-dir='+join(temporary,String(index)),'--window-size=1280,900','--virtual-time-budget=7000','--dump-dom',pathToFileURL(join(root,'work/verification',file)).href],file);

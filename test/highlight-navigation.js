@@ -28,17 +28,18 @@ handlers.mouseover(hoverEvent);
 assert.equal(previews,1,'hover still offers the tooltip when the margin card is unavailable');
 
 require('../reading-margin-layout.js');
-const tooltip={style:{},offsetHeight:80,replaceChildren(){},classList:{toggle(){}},setAttribute(){},appendChild(){}};
+const tooltip={style:{setProperty(){}},offsetHeight:80,replaceChildren(){},classList:{toggle(){}},setAttribute(){},appendChild(){}};
 const narrowRect={left:40,right:310,top:145,bottom:175,width:270};
 const tooltipContext={
   HkReadingMargin, HkParsers:{breakNoteLines:text=>text}, t:key=>key,
-  pageKey:'fixture',HIGHLIGHT_ATTR:'data-highlight-id',getHighlightText:()=> 'Quote',
+  DEFAULT_COLOR:'#fff5b8',pageKey:'fixture',HIGHLIGHT_ATTR:'data-highlight-id',getHighlightText:()=> 'Quote',
   window:{innerWidth:869,innerHeight:700,scrollX:0,scrollY:0},
   document:{createElement:()=>({})}, ensureNoteTooltip:()=>tooltip,highlightNoteTooltip:tooltip,
 };
 const tooltipCode=source.slice(source.indexOf('const getHighlightColumn ='),source.indexOf('// ── Guided Reading'));
 const showTooltip=vm.runInNewContext(tooltipCode+';showNoteTooltip',tooltipContext);
 showTooltip('Saved thought',{
+  dataset:{hkColor:'#fff5b8'},
   getAttribute:()=> 'one',
   closest:()=>({getBoundingClientRect:()=>({left:40,right:760})}),
   getBoundingClientRect:()=>narrowRect,

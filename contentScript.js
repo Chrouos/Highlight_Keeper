@@ -7251,6 +7251,14 @@ const showNoteTooltip = (text, targetEl, interactive = false) => {
   tooltip.classList.toggle("is-interactive", interactive);
   tooltip.setAttribute("role", interactive ? "dialog" : "tooltip");
   tooltip.setAttribute("aria-label", t("detail.noteLabel"));
+  // 外觀與頁邊卡片一致；虛線框表示這是移開就消失的預覽。
+  tooltip.style.colorScheme = globalThis.HkDeskBridge?.pageTheme?.() || "light dark";
+  tooltip.style.setProperty("--annotation-color", targetEl.dataset.hkColor || targetEl.style.backgroundColor || DEFAULT_COLOR);
+  tooltip.style.fontSize = `${globalThis.HkReadingDeskUI?.preferences?.().fontSize || 14}px`;
+  const quote = document.createElement("div");
+  quote.className = "hk-note-preview-quote";
+  quote.textContent = tooltipHighlight.text;
+  tooltip.appendChild(quote);
   const noteText = document.createElement("div");
   noteText.className = "hk-note-preview-text";
   noteText.textContent = HkParsers.breakNoteLines(globalThis.HkReadingMargin?.formatNote(text) ?? text);
@@ -7264,7 +7272,8 @@ const showNoteTooltip = (text, targetEl, interactive = false) => {
   // measure while invisible to avoid position flash
   tooltip.style.visibility = "hidden";
   tooltip.style.display = "block";
-  const width = gutter?.width ?? Math.min(360, innerWidth - margin * 2);
+  const cardWidth = globalThis.HkReadingMargin?.isLongNote(text) ? 356 : 304;
+  const width = gutter?.width ?? Math.min(cardWidth, innerWidth - margin * 2);
   tooltip.style.width = `${width}px`;
 
   const tooltipHeight = tooltip.offsetHeight;
@@ -7276,7 +7285,7 @@ const showNoteTooltip = (text, targetEl, interactive = false) => {
   const fallbackTop = fitsBelow || (above < margin && moreRoomBelow) ? below : above;
   const preferredTop = gutter ? rect.top : fallbackTop;
   const top = Math.max(margin, Math.min(preferredTop, maxTop));
-  const left = gutter?.x ?? Math.max(margin, Math.min((rect.left + rect.right - width) / 2, innerWidth - width - margin));
+  const left = gutter?.x ?? Math.max(margin, Math.min(rect.left, innerWidth - width - margin));
   tooltip.style.left = `${left}px`;
   tooltip.style.top = `${top}px`;
   tooltip.style.visibility = "visible";
@@ -7753,6 +7762,7 @@ globalThis.HkDeskBridge = {
     if(source!==pageKey)throw new Error(t("sidebar.sourceMismatch"));
     return result;
   },
+  hidePreview: () => hideNoteTooltip(),
   sidebar: (settings=false) => chrome.runtime.sendMessage({type:"OPEN_SIDE_PANEL",settings}),
 };
 chrome.storage.onChanged.addListener((changes,area)=>{
