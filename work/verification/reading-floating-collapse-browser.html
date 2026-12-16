@@ -28,6 +28,8 @@ scrollRegion.scrollTop=0;scrollRegion.dispatchEvent(new Event('scroll'));await w
 const secondMark=document.querySelector('[data-highlight-id="b"]');
 cards[1].dispatchEvent(new MouseEvent('mouseenter'));
 if(!secondMark.classList.contains('hk-highlight-linked')||!cards[1].classList.contains('linked')||marginRoot.querySelectorAll('.connector.linked').length!==1)throw Error('hovering a card must mark its own passage and line');
+const linkedStyle=getComputedStyle(secondMark);
+if(linkedStyle.outlineStyle!=='none'||linkedStyle.boxShadow!=='none'||linkedStyle.textDecorationStyle!=='solid')throw Error('a linked passage must not be split into boxes');
 HkPageAnnotations.refresh();await wait(110);
 if(marginRoot.querySelectorAll('.connector.linked').length!==1)throw Error('redrawing lost the linked line');
 cards[1].dispatchEvent(new MouseEvent('mouseleave'));

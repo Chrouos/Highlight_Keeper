@@ -3023,10 +3023,13 @@
   line-height: 1.5;
   color: light-dark(#656e80, #a9b3c7);
 }
-/* The passage paired with the hovered or opened note. */
-.hk-highlight.hk-highlight-linked {
-  outline: 2px solid light-dark(#425fba, #acbfff) !important;
-  outline-offset: 1px;
+/* The passage paired with the hovered or opened note. A passage spans several lines and
+   elements, so mark it with fill and underline; any outline would split it into boxes. */
+.hk-highlight.hk-highlight-linked,
+.hk-highlight.hk-highlight-linked[data-hk-note]:not([data-hk-note=""]) {
+  background-color: color-mix(in srgb, var(--hk-highlight-color, #fff5b8) 89%, #425fba) !important;
+  box-shadow: none !important;
+  text-decoration: underline solid #425fba 2px !important;
 }
 .hk-note-tooltip.is-interactive { pointer-events: auto; }
 .hk-note-tooltip.is-draggable { pointer-events: auto; cursor: grab; touch-action: none; }
