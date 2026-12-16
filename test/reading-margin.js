@@ -53,6 +53,14 @@ assert.deepEqual(busyOpen.filter(item=>!item.compact).map(item=>item.id),['2'],'
 assert.ok(busyOpen.every((item,i)=>!i||busyOpen[i-1].y+busyOpen[i-1].height<=item.y),'an expanded card does not cover its neighbors');
 assert.ok(overlayLayout([note('a',100),note('b',400)],{width:1200,height:880}).every(item=>!item.compact),'cards with room keep their full text');
 assert.ok(busy.every(item=>connector(item).sourceX>=item.column.right),'lines stay in the gutter instead of crossing the text');
+const tableColumn={left:276,right:1114};
+const sameRow=[['segment',307,1097,115],['left term',384,529,219],['right term',1028,1054,219],['next line',560,652,271],['overall',307,1107,299],['header',541,573,553],['row',290,1089,590]]
+  .map(([id,left,right,top])=>({id,note:'x'.repeat(90),column:tableColumn,rect:{left,right,top,bottom:top+19}}));
+const heights=(_item,box)=>box.compact?52:150;
+for(const previousLanes of [undefined,new Map([['left term','right'],['right term','left']])]){
+  const sides=new Map(overlayLayout(sameRow,{width:1530,height:800,measure:heights,previousLanes}).map(item=>[item.id,item.lane]));
+  assert.deepEqual([sides.get('left term'),sides.get('right term')],['left','right'],'summaries on one line keep to their own sides');
+}
 const spaced=[200,270,370].map((top,i)=>note(String(i),top));
 const isCompact=wasCrowded=>overlayLayout(spaced,{width:1200,height:880,wasCrowded})[0].compact;
 assert.deepEqual([isCompact(false),isCompact(true)],[false,true],'summaries do not flip back at the same threshold');

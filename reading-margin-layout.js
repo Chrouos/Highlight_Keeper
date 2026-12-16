@@ -130,7 +130,8 @@
       let deferred=0;
       // When the screen cannot fit every bubble, favor sources near the reading area.
       for(const item of [...visible].sort((a,b)=>(compact?Number(b.id===openId)-Number(a.id===openId):0)||distance(a)-distance(b)||order(a,b))){
-        const previousLane=previousLanes?.get(item.id);
+        // Sides chosen for full cards do not suit summaries, so decide again when they first appear.
+        const previousLane=compact&&!wasCrowded?undefined:previousLanes?.get(item.id);
         let best;
         const sizes=new Map();
         const small=compact&&item.id!==openId;
@@ -153,8 +154,10 @@
           const blocked=blockers.some(blocker=>overlaps(idealBounds,blocker));
           const keepsLane=box.lane===previousLane;
           const priority=2*Number(blocked)+Number(!keepsLane);
-          const overlap=lane.reduce((total,other)=>total+Math.max(0,
-            Math.min(item.rect.top+size,other.rect.top+other.height)+20-Math.max(item.rect.top,other.rect.top)),0);
+          const collision=lane.reduce((total,other)=>total+Math.max(0,
+            Math.min(item.rect.top+size,other.rect.top+other.height)+(compact?8:20)-Math.max(item.rect.top,other.rect.top)),0);
+          // A summary can shift down a little; that reads better than moving to the far side.
+          const overlap=compact&&collision<size/2?0:collision;
           if(!best||priority<best.priority||(priority===best.priority&&overlap<best.overlap))best={lane:box.lane,packed,priority,overlap};
           if(!blocked&&(keepsLane||(!previousLane&&!overlap)))break;
         }
