@@ -17,7 +17,7 @@ const makeResponse = (status, { text = "", content, file } = {}) => ({
   json: async () => file || { content: Buffer.from(content).toString("base64") },
 });
 
-function makeManager({ backupPath = "backups/full.json", lookup, onConfirm, branchMissing = false } = {}) {
+function makeManager({ backupPath = "backups/full.json", lookup, onConfirm, branchMissing = false, localPages = pages } = {}) {
   let head = "read-commit";
   let confirmationCount = 0;
   const writes = [], errors = [], requests = [];
@@ -37,7 +37,7 @@ function makeManager({ backupPath = "backups/full.json", lookup, onConfirm, bran
   const context = {
     t: (key) => key, describeGithubError: (_status, text) => text,
     window: { HkShareLink: share, HkAutoSync: globalThis.HkAutoSync },
-    state: { pages }, buildFullExportPayload: () => ({ pages }),
+    state: { pages: localPages }, buildFullExportPayload: () => ({ pages: localPages }),
     buildRepoApiBase: () => "https://github.test", buildContentPath: (value) => value,
     githubHeaders: () => ({}), decodeBase64ToText: (text) => Buffer.from(text, "base64").toString(),
     parseGithubBackupPayload: (text) => JSON.parse(text).pages,
@@ -94,6 +94,15 @@ test("manual merge considers the exact revision that the commit will use as its 
   assert.equal(steady.confirmations(), 1);
   const full = steady.writes[0].files.find((file) => file.path === "backups/full.json");
   assert.deepEqual(JSON.parse(full.content).pages.map((page) => page.url), [...pages, otherPage].map((page) => page.url));
+});
+
+test("manual upload leaves out empty pages and can replace a backup that contains one", async () => {
+  const blank = { url: "https://example.com/blank", title: "", tags: [], entries: [], note: null, mindmap: null };
+  const manager = makeManager({ localPages: [...pages, blank], lookup: () => makeResponse(200, { content: JSON.stringify({ pages: [...pages, blank] }) }) });
+  await manager.upload();
+  assert.deepEqual(manager.errors, []);
+  const full = manager.writes[0].files.find((file) => file.path === "backups/full.json");
+  assert.deepEqual(JSON.parse(full.content).pages.map((page) => page.url), [pages[0].url]);
 });
 
 test("a large existing backup uses its immutable blob and preserves context cards", async () => {

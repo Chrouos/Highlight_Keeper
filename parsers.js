@@ -475,6 +475,16 @@
     return candidates[0];
   };
 
+  // 備份頁面有沒有真正的內容；只有網址、標題或標籤不算。
+  const bulkPageHasContent = (page) =>
+    Boolean(
+      (Array.isArray(page.entries) && page.entries.length) ||
+      (page.note && typeof page.note === "object") ||
+      (page.mindmap && typeof page.mindmap === "object") ||
+      (typeof page.personalNote === "string" && page.personalNote) ||
+      (page.readingDesk && Array.isArray(page.readingDesk.cards))
+    );
+
   // 把 bulk 備份的 pages 陣列正規化成 {url,title,tags,entries,note,mindmap}。
   const normalizeBulkPages = (pages) => {
     if (!Array.isArray(pages)) return [];
@@ -495,7 +505,7 @@
         const hasPersonalNote = typeof page.personalNote === "string";
         const personalNote = hasPersonalNote ? page.personalNote : "";
         const readingDesk = page.readingDesk && typeof page.readingDesk === "object" && Array.isArray(page.readingDesk.cards) ? page.readingDesk : null;
-        if (!entries.length && !note && !mindmap && !personalNote && !readingDesk) return null;
+        if (!bulkPageHasContent(page)) return null;
         return {
           url,
           title: typeof page.title === "string" ? page.title : "",
@@ -826,6 +836,7 @@
     looseKey,
     pickTermText,
     normalizeBulkPages,
+    bulkPageHasContent,
     exportNote,
     collectBackupPages,
     pagesToStorageUpdates,

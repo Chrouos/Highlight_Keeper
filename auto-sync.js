@@ -30,6 +30,9 @@
   /* ── 資料轉換 ─────────────────────────────────────── */
   const collectLocalPages = (all) => root.HkParsers.collectBackupPages(all);
 
+  // 格式完整但沒有任何內容的頁面；缺少 entries 的紀錄可能是損壞，不算空頁。
+  const isBlankPage = (page) => Array.isArray(page.entries) && !root.HkParsers.bulkPageHasContent(page);
+
   const parseRemotePages = (rawText) => {
     const parsed = JSON.parse(rawText);
     const pages = Array.isArray(parsed?.pages) ? parsed.pages : Array.isArray(parsed) ? parsed : null;
@@ -62,8 +65,10 @@
         }
       }
     }
-    const normalized=root.HkParsers.normalizeBulkPages(pages);
-    if(normalized.length!==pages.length)throw new Error("incomplete backup");
+    // 舊版手動上傳會寫入沒有內容的空頁。格式正確就略過，不要因此擋下整份備份。
+    const filled=pages.filter(page=>!isBlankPage(page));
+    const normalized=root.HkParsers.normalizeBulkPages(filled);
+    if(normalized.length!==filled.length)throw new Error("incomplete backup");
     return normalized;
   };
 
@@ -137,7 +142,9 @@
       .slice(0, 60) || "category";
 
   // 完整備份＋各標籤分類檔＋index.json。分類檔不放時間戳，沒變的頁面就不會產生新內容。
-  const buildCategorizedFiles = (settings, payload) => {
+  // 空頁不寫入備份，手動上傳與自動同步的內容才會一致。
+  const buildCategorizedFiles = (settings, fullPayload) => {
+    const payload = { ...fullPayload, pages: (fullPayload.pages || []).filter((page) => !isBlankPage(page)) };
     const dir = githubDir(settings.path);
     const fullName = String(settings.path).split("/").pop() || "highlight-keeper.json";
     const groups = new Map();
@@ -450,9 +457,9 @@
     if (remoteText !== null) {
       try {
         remotePages = parseRemotePages(remoteText);
-      } catch (_error) {
+      } catch (reason) {
         // 看不懂遠端檔案時絕不動任何資料。
-        const error = new Error(`${settings.path}: invalid backup file`);
+        const error = new Error(`${settings.path}: invalid backup file (${reason.message})`);
         error.code = "remote-invalid";
         throw error;
       }
