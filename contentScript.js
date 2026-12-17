@@ -6640,7 +6640,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           // 存了但頁面上找不到標記的，讓側欄標示出來，不要看起來一切正常。
           highlights: highlights.map((item) => ({
             ...item,
-            notOnPage: !document.querySelector(`[${HIGHLIGHT_ATTR}="${item.id}"]`),
+            notOnPage: domainAllowsHighlights() && !document.querySelector(`[${HIGHLIGHT_ATTR}="${item.id}"]`),
           })),
           previewHighlights: previewData.map((item) => item.data),
         };
@@ -6703,9 +6703,11 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         closeHighlightMenu();
         sendResponse({ success: true });
       })
-      .catch((error) =>
-        sendResponse({ success: false, error: error?.message })
-      );
+      .catch((error) => {
+        // 快捷鍵沒有其他畫面回應，停用的網站要說明原因。
+        if (!domainAllowsHighlights()) showHkToast(error.message, { isError: true });
+        sendResponse({ success: false, error: error?.message });
+      });
     return true;
   }
   return undefined;
@@ -7767,16 +7769,22 @@ globalThis.HkDeskBridge = {
     return result;
   },
   hidePreview: () => hideNoteTooltip(),
+  siteHighlighting: () => ({domain:HkDomainPolicy.siteDomain(location.hostname),enabled:domainAllowsHighlights()}),
+  setSiteHighlighting: enabled => HkDomainPolicy.saveSite(location.hostname,enabled),
   sidebar: (settings=false) => chrome.runtime.sendMessage({type:"OPEN_SIDE_PANEL",settings}),
 };
 chrome.storage.onChanged.addListener((changes,area)=>{
   if(area!=='local'||!changes.hkDomainPolicy)return;
+  const wasAllowed=domainAllowsHighlights();
   domainPolicyChanged=true;domainPolicyReady=true;domainPolicy=changes.hkDomainPolicy.newValue||{};
-  if(!domainAllowsHighlights()){
+  if(domainAllowsHighlights()===wasAllowed)return;
+  if(wasAllowed){
     window.clearTimeout(restoreTimer);
     window.clearTimeout(selectionDebounceTimer);
+    if(previewData.length)cancelPreviewHighlights();
     document.querySelectorAll(`.${HIGHLIGHT_CLASS}`).forEach(unwrapHighlightElement);
     hideFloatingButton();hideNoteTooltip();closeHighlightMenu();
     globalThis.HkPageAnnotations?.refresh();
-  }else attemptRestoreHighlights();
+    notifyPageChanged();
+  }else attemptRestoreHighlights().then(notifyPageChanged);
 });

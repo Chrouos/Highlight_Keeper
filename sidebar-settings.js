@@ -125,7 +125,14 @@
     } finally { thoughtsInput.disabled = false; }
   });
   const allowDomains=$("sidebarDomainAllow"),blockDomains=$("sidebarDomainBlock"),domainsStatus=$("sidebarDomainsStatus");
-  const showDomains=policy=>{allowDomains.value=(policy?.allow||[]).join('\n');blockDomains.value=(policy?.block||[]).join('\n');};
+  const shownDomains=new Map();
+  const showDomains=(policy,keepEdits=false)=>{
+    for(const [input,list] of [[allowDomains,policy?.allow],[blockDomains,policy?.block]]){
+      const edited=keepEdits&&input.value!==shownDomains.get(input),text=(list||[]).join('\n');
+      shownDomains.set(input,text);
+      if(!edited)input.value=text;
+    }
+  };
   chrome.storage.local.get('hkDomainPolicy').then(stored=>showDomains(stored.hkDomainPolicy)).catch(()=>{domainsStatus.textContent=root.HkI18n.t('sidebar.settingsError');});
   $('sidebarSaveDomains').addEventListener('click',async()=>{
     const allow=root.HkDomainPolicy.parseDomains(allowDomains.value),block=root.HkDomainPolicy.parseDomains(blockDomains.value);
@@ -174,6 +181,8 @@
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area === "local" && changes.hkColorPalette) loadPalette().catch(showPaletteError);
     if (area === "local" && changes.hkPanelFontScale) applyScale(changes.hkPanelFontScale.newValue);
+    // 其他地方的一鍵開關會改名單；同步顯示，避免之後按儲存時用舊內容蓋掉。
+    if (area === "local" && changes.hkDomainPolicy) showDomains(changes.hkDomainPolicy.newValue, true);
     if (area === "local" && changes.hkReadingPreferences) applyThoughts(changes.hkReadingPreferences.newValue);
   });
   loadPalette().catch(showPaletteError);

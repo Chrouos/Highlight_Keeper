@@ -60,5 +60,22 @@
     const allow=Array.isArray(policy.allow)?policy.allow:[];
     return !matches(policy.block)&&(!allow.length||matches(allow));
   };
-  root.HkDomainPolicy={normalizeDomain,parseDomains,domainAllowed};
+  // 一鍵開關記錄的網域：去掉 www.，讓同一個網站的 www、行動版與子網域一起生效。
+  const siteDomain = hostname => {
+    const domain=normalizeDomain(hostname);
+    return domain&&/^www\..+\./.test(domain)?domain.slice(4):domain;
+  };
+  // 停用只加進黑名單；啟用則移除擋到它的黑名單項目，若白名單仍沒涵蓋才補進去。
+  const withSite = (policy,hostname,enabled) => {
+    const domain=siteDomain(hostname),allow=[...(policy?.allow||[])],block=[...(policy?.block||[])];
+    if(!domain||domainAllowed(hostname,{allow,block})===enabled)return {allow,block};
+    if(!enabled)return {allow,block:[...block,domain]};
+    const kept=block.filter(entry=>domainAllowed(hostname,{block:[entry]}));
+    return {allow:domainAllowed(hostname,{allow})?allow:[...allow,domain],block:kept};
+  };
+  const saveSite = async (hostname,enabled) => {
+    const {hkDomainPolicy}=await chrome.storage.local.get('hkDomainPolicy');
+    await chrome.storage.local.set({hkDomainPolicy:withSite(hkDomainPolicy,hostname,enabled)});
+  };
+  root.HkDomainPolicy={normalizeDomain,parseDomains,domainAllowed,siteDomain,withSite,saveSite};
 })(typeof window !== "undefined" ? window : globalThis);

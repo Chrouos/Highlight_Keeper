@@ -25,6 +25,10 @@ vm.runInContext(fs.readFileSync(require.resolve("../sidebar-settings.js"), "utf8
   nodes.get('sidebarDomainAllow').value='Example.com\n*.docs.example.org';nodes.get('sidebarDomainBlock').value='private.example.com';
   await nodes.get('sidebarSaveDomains').handlers.click();
   assert.deepEqual(data.hkDomainPolicy,{allow:['example.com','docs.example.org'],block:['private.example.com']});
+  nodes.get('sidebarDomainAllow').value='typing.example';
+  listeners.forEach(fn=>fn({hkDomainPolicy:{newValue:{allow:[],block:['private.example.com','switched.com']}}},'local'));
+  assert.equal(nodes.get('sidebarDomainBlock').value,'private.example.com\nswitched.com','the list follows the one-click switch');
+  assert.equal(nodes.get('sidebarDomainAllow').value,'typing.example','unsaved typing is kept');
   nodes.get('sidebarDomainBlock').value='example.com/path';await nodes.get('sidebarSaveDomains').handlers.click();
   assert.equal(nodes.get('sidebarDomainsStatus').textContent,'sidebar.domainInvalid');
   nodes.get("aiSetting-provider").value = "openai";

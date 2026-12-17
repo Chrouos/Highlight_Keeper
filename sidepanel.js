@@ -44,6 +44,10 @@ const els = {
   deletePageNotes: document.getElementById("deletePageNotesBtn"),
   pageHighlights: document.getElementById("pageHighlights"),
   emptyPageHighlights: document.getElementById("emptyPageHighlights"),
+  siteSwitchRow: document.getElementById("siteSwitchRow"),
+  siteSwitch: document.getElementById("siteSwitch"),
+  siteSwitchLabel: document.getElementById("siteSwitchLabel"),
+  siteOff: document.getElementById("siteOff"),
   notePane: document.getElementById("pane-notes"),
   notesOverview: document.getElementById("articleNotesOverview"),
   legacyNotes: document.getElementById("legacyArticleNotes"),
@@ -60,6 +64,7 @@ const state = {
   pageKey: "",
   page: null,
   loadedUrl: "",
+  domainPolicy: {},
   context: "",
   guideTerms: [],
   guideHighlights: [],
@@ -508,8 +513,28 @@ const render = () => {
   els.tabs.hidden = !page;
   els.personalNote.disabled = !page;
   renderNotesOverview();
+  renderSiteSwitch();
   activateTab(state.activeTab);
   activateMainView(state.preferredView, false);
+};
+
+// 以分頁實際網址判斷，與內容腳本一致；文章識別碼可能來自另一個網域的 canonical。
+const loadedHostname = () => {
+  try { return new URL(state.loadedUrl).hostname; } catch (_error) { return ""; }
+};
+const renderSiteSwitch = () => {
+  const hostname = loadedHostname();
+  const domain = window.HkDomainPolicy?.siteDomain(hostname);
+  els.siteSwitchRow.hidden = !state.page || !domain;
+  const enabled = !domain || window.HkDomainPolicy.domainAllowed(hostname, state.domainPolicy);
+  els.siteSwitch.checked = enabled;
+  els.siteSwitchLabel.textContent = domain ? t("sidebar.siteSwitch", { domain }) : "";
+  els.siteOff.hidden = enabled;
+  if (!enabled) els.emptyPageHighlights.hidden = true;
+};
+const setDomainPolicy = (policy) => {
+  state.domainPolicy = policy || {};
+  render();
 };
 
 const activateMainView = (name, remember = true) => {
@@ -1063,6 +1088,12 @@ els.personalNote.addEventListener("input", () => {
 chrome.runtime?.onMessage?.addListener((message, sender) => {
   if (message?.type === "HK_PAGE_CHANGED" && (message.pageKey === state.pageKey || sender?.tab?.id === state.tabId)) loadActiveTab();
 });
+els.siteSwitch.addEventListener("change", async () => {
+  els.siteSwitch.disabled = true;
+  try { await window.HkDomainPolicy.saveSite(loadedHostname(), els.siteSwitch.checked); }
+  catch (_error) { renderSiteSwitch(); setStatus(t("sidebar.settingsError"), true); }
+  finally { els.siteSwitch.disabled = false; }
+});
 chrome.tabs.onActivated.addListener(() => loadActiveTab());
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
   if (tabId !== state.tabId) return;
@@ -1070,6 +1101,7 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
 });
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === "local" && changes[SYNC_STATE_KEY]) renderSyncNotice(changes[SYNC_STATE_KEY].newValue);
+  if (area === "local" && changes.hkDomainPolicy) setDomainPolicy(changes.hkDomainPolicy.newValue);
   if (area !== "local" || !state.pageKey) return;
   if (changes.hkReadingDesks) {state.readingDesk=changes.hkReadingDesks.newValue?.[state.pageKey] || {cards:[]};renderNotesOverview();}
   if (changes[AI_SETTINGS_KEY]) {
@@ -1103,6 +1135,7 @@ window.HkI18n.initI18n().then(() => {
   els.langSelect.value = window.HkI18n.getLang?.() || "zh";
   render();
   chrome.storage.local.get(SYNC_STATE_KEY).then((stored) => renderSyncNotice(stored[SYNC_STATE_KEY]));
+  chrome.storage.local.get("hkDomainPolicy").then((stored) => setDomainPolicy(stored.hkDomainPolicy));
 });
 window.HkI18n.onLangChange(() => {
   window.HkI18n.applyDOMTranslations();

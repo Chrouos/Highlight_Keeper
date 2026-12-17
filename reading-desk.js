@@ -54,6 +54,7 @@
       note:'M14 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V10 M14 3v7h7 M14 3l7 7',
       excerpts:'M8 6h13 M8 12h13 M8 18h13 M3 6h.01 M3 12h.01 M3 18h.01',
       reading:'M12 6v15 M12 6C8 3 4 3 2 4v15c3-1 6-1 10 2 M12 6c4-3 8-3 10-2v15c-3-1-6-1-10 2',
+      off:'M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18 M5.6 5.6l12.8 12.8',
       library:'M4 4h4v16H4z M11 4h4v16h-4z M18 5l3 14',
       back:'m9 6-6 6 6 6 M3 12h14a4 4 0 0 1 4 4v2',
       grip:'M9 5h.01 M15 5h.01 M9 12h.01 M15 12h.01 M9 19h.01 M15 19h.01',
@@ -168,6 +169,15 @@
     aiMenu.append(action('reading',tr('copyPrompt'),null,copyPrompt),action('back',tr('pasteReply'),null,()=>showAIFlow(false)));
     const moreMenu=menu(tr('moreTools'));
     moreMenu.append(action('reading',tr('settings'),null,()=>showSettings()),action('reading',tr('advancedShortcut'),null,openAdvancedSettings),collapseButton,action('library',tr('organize'),null,openManager));
+    const siteButton=action('off','',null,async()=>{
+      const {enabled}=bridge.siteHighlighting();
+      try{await bridge.setSiteHighlighting(!enabled);announce(tr(enabled?'siteDisabled':'siteEnabled'));}catch(error){fail(error);}
+    });
+    moreMenu.parentElement.addEventListener('toggle',()=>{
+      const {domain,enabled}=bridge.siteHighlighting(),text=tr(enabled?'disableSite':'enableSite');
+      siteButton.hidden=!domain;siteButton.title=`${text} (${domain})`;siteButton.setAttribute('aria-label',siteButton.title);labelButton(siteButton,enabled?'off':'plus',text);
+    });
+    moreMenu.append(siteButton);
     const closeMenus=()=>{for(const details of dock.querySelectorAll('details'))details.open=false;};
     dock.addEventListener('keydown',event=>{
       if(event.key!=='Escape')return;

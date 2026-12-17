@@ -37,6 +37,8 @@
       <section id="view-page" class="main-view">
         <div class="pane">
           <h2 data-i18n="sidebar.mainPage">本頁</h2>
+          <label id="siteSwitchRow" class="check-row site-switch" hidden><input id="siteSwitch" type="checkbox" checked /><span id="siteSwitchLabel">在 a-rather-long-subdomain.of-some-website.example.com 畫重點</span></label>
+          <p id="siteOff" class="empty" data-i18n="sidebar.siteOff" hidden>這個網站已停用標註。存過的標註仍保留，重新開啟就會恢復。</p>
           <div id="pageHighlights" class="item-list"></div>
           <p id="emptyPageHighlights" class="empty" data-i18n="sidebar.emptyPageHighlights">這一頁還沒有標註。</p>
           <details class="page-actions"><summary data-i18n="sidebar.organizePage">整理標籤</summary>
@@ -67,6 +69,13 @@
           <option value="en" data-i18n="popup.langEn">English</option>
         </select></label>
         <label class="field-label"><span data-i18n="sidebar.fontSize">閱讀字級</span><input id="sidebarFontScale" type="range" min="0.85" max="1.35" step="0.05" value="1" /></label>
+      </details>
+      <details class="card"><summary data-i18n="sidebar.siteList">標註網站名單</summary>
+        <label class="field-label"><span data-i18n="sidebar.domainBlock">網域黑名單（這些網站不標註，優先於白名單）</span><textarea id="sidebarDomainBlock" rows="3" placeholder="example.com"></textarea></label>
+        <label class="field-label"><span data-i18n="sidebar.domainAllow">網域白名單（有填就只在這些網站標註，留空允許所有網站）</span><textarea id="sidebarDomainAllow" rows="3" placeholder="example.com"></textarea></label>
+        <p class="empty" data-i18n="sidebar.domainHelp">每行一個網域，包含子網域；已儲存的標註不會刪除。</p>
+        <button id="sidebarSaveDomains" class="quiet-button" type="button" data-i18n="sidebar.saveSettings">儲存設定</button>
+        <p id="sidebarDomainsStatus" class="save-status" role="status"></p>
       </details>
       <details class="card"><summary data-i18n="popup.paletteTitle">標註顏色</summary><div id="sidebarPalette" class="palette-list"></div><div class="action-row"><input id="sidebarNewColor" type="color" value="#fff5b8" data-i18n-aria-label="sidebar.highlightColor" aria-label="標註顏色" /><button id="sidebarAddColor" class="quiet-button" type="button" data-i18n="popup.addToPalette">加入色票</button></div><button id="sidebarRecolor" class="quiet-button" type="button" data-i18n="panel.recolorLegacy">把舊的深色標註換淺</button></details>
       <details id="syncSettings" class="card"><summary data-i18n="manager.backupTools">備份與同步</summary><iframe class="sync-frame" src="sidebar-sync-embed.html?embed=sync" title="GitHub 備份" data-i18n-title="manager.githubBackup"></iframe></details>
