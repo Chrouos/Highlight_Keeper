@@ -137,4 +137,7 @@ assert.equal(overlayLayout([moved],{...wide,contextRect:{left:100,right:420,top:
 assert.equal(overlayLayout([{...moved,placement:{...moved.placement,y:-100}}],wide).length,0,'a placed card leaves the viewport without clamping to its edge');
 assert.equal(HkReadingMargin.formatNote('AI： 說明\n=>補充'),'AI:\n說明\n=> 補充');
 assert.equal(HkReadingMargin.formatNote('AI:\n說明\n=> 補充'),'AI:\n說明\n=> 補充');
+const aiDiagram='AI:\n說明\n```\na\n   => b\n```\n=> 補充';
+assert.equal(HkReadingMargin.formatNote(aiDiagram),aiDiagram,'AI formatting leaves a diagram alone');
+assert.ok(HkReadingMargin.noteWidth('```\na → b\n```')>HkReadingMargin.noteWidth('a → b'),'a diagram gets a wider card');
 assert.equal(HkReadingMargin.formatNote('My note\n=> outline'),'My note\n=> outline');

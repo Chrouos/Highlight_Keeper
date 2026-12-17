@@ -16,9 +16,12 @@
     return box?{x:box.x,width:box.width}:null;
   };
   const isLongNote=note=>note.length>80||note.split('\n').length>3;
+  const fencedBlock=/(^[ \t]*```[^\n`]*\n[\s\S]*?^[ \t]*```[ \t]*$)/m;
+  // Diagrams need room for their longest line; ordinary notes keep a short reading measure.
+  const noteWidth=note=>fencedBlock.test(note)?480:isLongNote(note)?356:304;
   const noteBoxes=(item,viewport)=>{
     const long=isLongNote(item.note);
-    const width=Math.min(long?356:304,Math.max(1,viewport-edge*2));
+    const width=Math.min(noteWidth(item.note),Math.max(1,viewport-edge*2));
     if(item.placement)return [{x:item.placement.x,width:Math.min(item.placement.width,Math.max(1,viewport-edge*2)),long}];
     return gutterBoxes(item.column||item.rect,viewport,width,220,item.rect).map(box=>({...box,long}));
   };
@@ -31,7 +34,7 @@
     return {x,width:markerSize,height:markerSize};
   };
   const formatNote=note=>/^AI[ \t]*[:：]/.test(note)
-    ? note.replace(/^AI[ \t]*[:：]\s*/, 'AI:\n').replace(/^[ \t]*=>[ \t]*/gm,'=> ')
+    ? note.replace(/^AI[ \t]*[:：]\s*/, 'AI:\n').split(fencedBlock).map((part,i)=>i%2?part:part.replace(/^[ \t]*=>[ \t]*/gm,'=> ')).join('')
     : note;
   const viewportPlacement=(placement,{width,height,scrollX,scrollY,maxScrollX=Infinity,maxScrollY=Infinity,reservedBottom=100})=>{
     let x=placement.x,y=placement.y;
@@ -87,7 +90,7 @@
     const cardHeight=(item,box)=>Math.min(Math.max(1,Number(measure?measure(item,box):box.compact?52:item.height)||180),bottom-edge);
     // An opened marker reads beside its source, above or below, never on top of it when there is room.
     const openCard=item=>{
-      const {rect}=item,long=isLongNote(item.note),cardWidth=Math.min(long?356:304,Math.max(1,width-edge*2));
+      const {rect}=item,long=isLongNote(item.note),cardWidth=Math.min(noteWidth(item.note),Math.max(1,width-edge*2));
       const natural=cardHeight(item,{width:cardWidth,long});
       const below=bottom-rect.bottom-8,above=rect.top-8-edge;
       const under=natural<=below||below>=above,room=under?below:above;
@@ -136,8 +139,9 @@
         const sizes=new Map();
         const small=compact&&item.id!==openId;
         const boxes=noteBoxes(item,width).map(box=>{
-          if(!compact||box.width<=304)return {...box,compact:small,crowded:compact};
-          return {...box,x:box.lane==='left'?box.x+box.width-304:box.x,width:304,compact:small,crowded:compact};
+          const full={x:box.x,width:box.width};
+          if(!small||box.width<=304)return {...box,full,compact:small,crowded:compact};
+          return {...box,full,x:box.lane==='left'?box.x+box.width-304:box.x,width:304,compact:small,crowded:compact};
         });
         if(!boxes.length){unplaced.push(item);continue;}
         if(previousLane&&boxes[1]?.lane===previousLane)boxes.reverse();
@@ -187,5 +191,5 @@
     // Preserve hue, but replace pastel luminance with a legible writing color.
     return d<.025?(dark?'#d4d8e0':'#48505c'):`hsl(${Math.round(h)} 45% ${dark?76:32}%)`;
   };
-  root.HkReadingMargin={overlayLayout,connector,ink,gutter,formatNote,isLongNote,openPosition,viewportPlacement};
+  root.HkReadingMargin={overlayLayout,connector,ink,gutter,formatNote,isLongNote,noteWidth,openPosition,viewportPlacement};
 })(globalThis);

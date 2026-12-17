@@ -31,7 +31,7 @@ require('../reading-margin-layout.js');
 const tooltip={style:{setProperty(){}},offsetHeight:80,replaceChildren(){},classList:{toggle(){}},setAttribute(){},appendChild(){}};
 const narrowRect={left:40,right:310,top:145,bottom:175,width:270};
 const tooltipContext={
-  HkReadingMargin, HkParsers:{breakNoteLines:text=>text}, t:key=>key,
+  HkReadingMargin, HkParsers:{breakNoteLines:text=>text,renderNote(){}}, t:key=>key,
   DEFAULT_COLOR:'#fff5b8',pageKey:'fixture',HIGHLIGHT_ATTR:'data-highlight-id',getHighlightText:()=> 'Quote',
   window:{innerWidth:869,innerHeight:700,scrollX:0,scrollY:0},
   document:{createElement:()=>({})}, ensureNoteTooltip:()=>tooltip,highlightNoteTooltip:tooltip,

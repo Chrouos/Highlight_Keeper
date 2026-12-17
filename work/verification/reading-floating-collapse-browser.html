@@ -2,7 +2,7 @@
 <link rel="stylesheet" href="../../contentStyles.css">
 <style>body{position:relative;margin-left:42px;font:16px system-ui;min-height:200vh}#scroll-region{margin-top:45px;height:500px;overflow:auto}article{margin:80px auto;width:80%;max-width:800px;min-height:700px}#results{position:fixed;bottom:0}</style>
 <main id="scroll-region"><article><p id="source">First highlight and <span class="hk-highlight" data-highlight-id="b" data-hk-note="Second note">second highlight</span> in a close paragraph.</p><p id="next">The next paragraph must not move.</p></article></main><div style="position:fixed;right:20px;top:165px;width:210px;line-height:24px;color:#475467">Background text visible behind the translucent glass bubble. Background text visible behind the translucent glass bubble.</div><pre id="results">RUNNING</pre>
-<script src="../../reading-margin-layout.js"></script><script>
+<script src="../../parsers.js"></script><script src="../../reading-margin-layout.js"></script><script>
 let marginRoot;const attach=Element.prototype.attachShadow;Element.prototype.attachShadow=function(o){const r=attach.call(this,o);if(this.id==='hk-reading-margin')marginRoot=r;return r};
 const entries=[{id:'a',text:'First highlight',note:'AI：First note\n=> A takeaway',color:'#dfeefc'},{id:'b',text:'Second highlight',note:'Second note',color:'#fff5b8'},{id:'c',text:'Third highlight',note:'Third note',color:'#dff2e0'},{id:'d',text:'Fourth highlight',note:'Fourth note',color:'#ece3fa'}];
 let slotCalls=0;const nextTop=document.querySelector('#next').getBoundingClientRect().top;
@@ -86,7 +86,7 @@ const scrollStart=script.indexOf('window.addEventListener(\n  "scroll",',hoverSt
 const scrollCode=script.slice(scrollStart,script.indexOf('window.addEventListener(\n  "resize",',scrollStart));
 const installScrollHandler=new Function(`const DEFAULT_COLOR='#fff5b8', pageKey='fixture', HIGHLIGHT_CLASS='hk-highlight', HIGHLIGHT_ATTR='data-highlight-id', HIGHLIGHT_NOTE_TOOLTIP_ID='hk-note-tooltip';
   let highlightNoteTooltip=null, tooltipHideTimer=null, tooltipHighlight=null;
-  const t=key=>key, HkParsers={breakNoteLines:text=>text}, getHighlightText=mark=>mark.textContent;
+  const t=key=>key, getHighlightText=mark=>mark.textContent;
   const highlightMenu=null, updateTranslatedHighlightOverlays=()=>{}, hideFloatingButton=()=>{}, closeHighlightMenu=()=>{};
   ${tooltipCode}\n${hoverCode}\nreturn ()=>{${scrollCode}};`)();
 const mark=document.querySelector('.hk-highlight');

@@ -1,5 +1,5 @@
 <!doctype html><html><head><meta charset="utf-8"><title>Reading desk integration</title></head><body><h1>Article fixture</h1><p id="article">A page with real text to highlight.</p><pre id="results">RUNNING</pre>
-<script src="../../reading-desk-model.js"></script><script src="../../reading-desk-store.js"></script>
+<script src="../../parsers.js"></script><script src="../../reading-desk-model.js"></script><script src="../../reading-desk-store.js"></script>
 <script>
 let deskRoot;const runtimeErrors=[];window.addEventListener("error",e=>runtimeErrors.push(e.message));const originalAttach=Element.prototype.attachShadow;Element.prototype.attachShadow=function(options){const result=originalAttach.call(this,options);if(this.id==='hk-reading-desk')deskRoot=result;return result;};
 const all={hkGeneratedNotes:{"https://example.com/a":{context:"Saved article context"}}};const listeners=[];let runtimeListener;let currentPage='https://example.com/a';let failNext=false;let focusCount=0;let promptCopies=0;let openedAI=0,appliedReplies=0;let settingsRequests=[];let saveDelay=0,readDelay=0,failNoteNext=false,saveQuoteDelay=0;

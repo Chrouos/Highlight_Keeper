@@ -158,6 +158,16 @@ assert.equal(pick("[RAG] {x} a|b $1 ^c", "nothing"), "[RAG] {x} a|b $1 ^c", "reg
 const multiLineMd = P.pageToMarkdown({ title: "T", url: "https://example.com/a", entries: [{ text: "Q", note: "第一行\n第二行" }] });
 assert.equal(P.parseSharedMarkdown(multiLineMd).items[0].note, "第一行\n第二行", "shared Markdown keeps note lines");
 
+const diagram = "Image  ──→  OCR\n              ↓\n\n           Score";
+assert.deepEqual(P.splitNoteBlocks("前言\n```text\n" + diagram + "\n```\n說明"), [{ code: false, text: "前言" }, { code: true, text: diagram }, { code: false, text: "說明" }], "a fenced diagram keeps its spaces and blank lines");
+assert.deepEqual(P.splitNoteBlocks("```\n" + diagram + "\n```"), [{ code: true, text: diagram }], "a note can be only a diagram");
+assert.deepEqual(P.splitNoteBlocks("```\na\n```\n```\nb\n```").map((block) => block.text), ["a", "b"], "adjacent diagrams stay separate");
+assert.deepEqual(P.splitNoteBlocks("```\n  a\r\n```").length, 1, "Windows line endings close a diagram");
+for (const plain of ["一般心得", "用 ```inline``` 表示", "```\n還沒收尾"]) assert.deepEqual(P.splitNoteBlocks(plain), [{ code: false, text: plain }], "text without a complete fence is unchanged");
+const diagramMd = P.pageToMarkdown({ title: "T", url: "https://example.com/a", entries: [{ text: "Q", note: "前言\n```\n" + diagram + "\n```" }] });
+assert.ok(diagramMd.includes("  > ```\n" + diagram.split("\n").map((line) => "  > " + line).join("\n") + "\n  > ```"), "Markdown export keeps the diagram intact");
+assert.equal(P.parseSharedMarkdown(diagramMd).items[0].note, "前言\n```\n" + diagram + "\n```", "a shared diagram survives import");
+
 async function checkPersistence() {
   const source = fs.readFileSync(require.resolve("../contentScript.js"), "utf8");
   const start = source.indexOf("const saveReadingGuideContext =");
@@ -241,7 +251,7 @@ async function checkSidebar() {
     URL, console, setTimeout, clearTimeout,
     document: { getElementById: (id) => { if (!nodes.has(id)) nodes.set(id, node()); return nodes.get(id); },
       createElement: node, querySelector: node, querySelectorAll: () => [] },
-    window: { HkSidebarLibrary: globalThis.HkSidebarLibrary, HkI18n: { t: (key) => key, initI18n: async () => {}, applyDOMTranslations() {}, onLangChange() {} }, setTimeout, clearTimeout },
+    window: { HkParsers: { ...P, createCodeBlock: (text) => Object.assign(node(), { textContent: text }), renderNote: (container, text) => { container.textContent = text; } }, HkSidebarLibrary: globalThis.HkSidebarLibrary, HkI18n: { t: (key) => key, initI18n: async () => {}, applyDOMTranslations() {}, onLangChange() {} }, setTimeout, clearTimeout },
     chrome: {
       tabs: { query: async () => [active], get: async (id) => tabs[id], onActivated: { addListener() {} }, onUpdated: { addListener() {} },
         sendMessage: async (id, message) => {

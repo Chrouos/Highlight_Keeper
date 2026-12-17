@@ -2998,7 +2998,7 @@
 }
 .hk-note-tooltip {
   box-sizing: border-box;
-  max-width: min(360px, calc(100vw - 24px));
+  max-width: min(480px, calc(100vw - 24px));
   max-height: min(280px, 40vh);
   overflow-y: auto;
   overscroll-behavior: contain;

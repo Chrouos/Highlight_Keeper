@@ -31,6 +31,48 @@
       )
       .join("\n");
 
+  // 把心得切成一般文字與 ``` 圍起來的區塊；沒有收尾的 ``` 當一般文字，不吃掉後面內容。
+  const splitNoteBlocks = (text) => {
+    const source = String(text ?? "").replace(/\r\n?/g, "\n");
+    const fence = /^[ \t]*```[^\n`]*\n([\s\S]*?)(?:(?<=\n)|\n)[ \t]*```[ \t]*(?:\n|$)/gm;
+    const blocks = [];
+    let last = 0;
+    const addText = (value) => { if (value.trim()) blocks.push({ code: false, text: value }); };
+    for (const match of source.matchAll(fence)) {
+      addText(source.slice(last, match.index).replace(/\n$/, ""));
+      blocks.push({ code: true, text: match[1].replace(/\n$/, "") });
+      last = match.index + match[0].length;
+    }
+    if (!blocks.length) return [{ code: false, text: source }];
+    addText(source.slice(last));
+    return blocks;
+  };
+
+  // 樣式直接寫在元素上：網頁浮層、Shadow DOM、側邊欄與收藏總覽共用，也不受網站的 pre 樣式影響。
+  const CODE_BLOCK_STYLE = [
+    "display:block", "box-sizing:border-box", "max-width:100%", "margin:6px 0", "padding:8px 10px",
+    "overflow-x:auto", "border:0", "border-radius:5px", "color:inherit",
+    "background:color-mix(in srgb,currentColor 7%,transparent)", "white-space:pre", "word-break:normal",
+    "overflow-wrap:normal", "letter-spacing:0", "text-align:left", "tab-size:4", "cursor:text",
+    "font:400 12px/1.35 'Sarasa Mono TC','Noto Sans Mono CJK TC',Menlo,Consolas,'DejaVu Sans Mono','PingFang TC',monospace",
+  ].join(";");
+  const createCodeBlock = (text) => {
+    const pre = document.createElement("pre");
+    pre.className = "hk-note-code";
+    pre.style.cssText = CODE_BLOCK_STYLE;
+    pre.textContent = text;
+    return pre;
+  };
+
+  // 顯示一則心得。formatText 只處理一般文字，``` 區塊保留原本的空白與換行。
+  const renderNote = (container, text, formatText = (value) => value) => {
+    container.replaceChildren(
+      ...splitNoteBlocks(text).map((block) =>
+        block.code ? createCodeBlock(block.text) : document.createTextNode(formatText(block.text))
+      )
+    );
+  };
+
   // 區塊標記別名（中英雙語）：## 重點整理／===重點===／===Highlights=== 等都認。
   const AI_SECTION_ALIASES = {
     highlights: ["重點", "重點標註", "重點整理", "畫重點", "標註", "highlights", "marks"],
@@ -663,7 +705,11 @@
         const kindPrefix = entry?.kind === "term" ? "〔專有名詞〕 " : "";
         lines.push(`- ${kindPrefix}${text.replace(/\n+/g, " ")}`);
         const note = (entry?.note || "").trim();
-        if (note) note.split(/\n+/).forEach((noteLine) => lines.push(`  > ${noteLine}`));
+        if (!note) return;
+        splitNoteBlocks(note).forEach((block) => {
+          const noteLines = block.code ? ["```", ...block.text.split("\n"), "```"] : block.text.split(/\n+/).filter(Boolean);
+          noteLines.forEach((noteLine) => lines.push(`  > ${noteLine}`));
+        });
       });
     }
 
@@ -780,10 +826,13 @@
           });
           continue;
         }
-        const note = line.match(/^\s+>\s*(.*)$/);
+        const note = line.match(/^\s+> ?(.*)$/);
         if (note && result.items.length) {
           const last = result.items[result.items.length - 1];
-          last.note = last.note ? `${last.note}\n${note[1]}` : note[1];
+          // ``` 區塊裡的行首空白是圖的一部分，不能修掉。
+          const inCode = (last.note.match(/^```/gm) || []).length % 2 === 1;
+          const noteLine = inCode ? note[1] : note[1].trimStart();
+          last.note = last.note ? `${last.note}\n${noteLine}` : noteLine;
         }
         continue;
       }
@@ -823,6 +872,9 @@
     isHttpUrl,
     unescapeAiMarkdown,
     breakNoteLines,
+    splitNoteBlocks,
+    createCodeBlock,
+    renderNote,
     AI_SECTION_ALIASES,
     splitAiSections,
     parsePageTags,

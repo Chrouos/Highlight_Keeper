@@ -1638,7 +1638,7 @@ const renderPageDetail = (page) => {
       if (trimmedNote) {
         const note = document.createElement("p");
         note.className = "hk-manager-detail-note is-clickable";
-        note.textContent = window.HkParsers.breakNoteLines(trimmedNote);
+        window.HkParsers.renderNote(note, trimmedNote, window.HkParsers.breakNoteLines);
         note.setAttribute("title", t("manager.clickToCopyNote"));
         note.addEventListener("click", async () => {
           try {

@@ -1,7 +1,7 @@
 <!doctype html><meta charset="utf-8"><title>Floating annotation checks</title>
 <style>body{font:16px system-ui}article{margin:80px auto;width:80%;max-width:800px}#results{position:fixed;bottom:0}</style>
 <article><p id="source">First highlight and second highlight in a close paragraph.</p><p id="next">The next paragraph must not move.</p></article><div style="position:fixed;right:20px;top:165px;width:210px;line-height:24px;color:#475467">Background text visible behind the translucent glass bubble. Background text visible behind the translucent glass bubble.</div><pre id="results">RUNNING</pre>
-<script src="../../reading-margin-layout.js"></script><script>
+<script src="../../parsers.js"></script><script src="../../reading-margin-layout.js"></script><script>
 let marginRoot;const attach=Element.prototype.attachShadow;Element.prototype.attachShadow=function(o){const r=attach.call(this,o);if(this.id==='hk-reading-margin')marginRoot=r;return r};
 const entries=[{id:'a',text:'First highlight',note:'First note',color:'#dfeefc'},{id:'b',text:'Second highlight',note:'Second note',color:'#fff5b8'},{id:'c',text:'Third highlight',note:'Third note',color:'#dff2e0'},{id:'d',text:'Fourth highlight',note:'Fourth note',color:'#ece3fa'}];
 let slotCalls=0;const nextTop=document.querySelector('#next').getBoundingClientRect().top;

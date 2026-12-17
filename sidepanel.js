@@ -202,7 +202,7 @@ const breakLines = (text) => window.HkParsers?.breakNoteLines(text) ?? String(te
 
 // 一行一個區塊；「例子：」這類開頭的小標加粗，掃一眼就知道每行在講什麼。
 const fillNoteLines = (container, text) => {
-  breakLines(text).split("\n").forEach((line) => {
+  const addLine = (line) => {
     const content = line.trim();
     if (!content) return;
     const row = document.createElement("span");
@@ -216,6 +216,10 @@ const fillNoteLines = (container, text) => {
       row.textContent = content;
     }
     container.appendChild(row);
+  };
+  window.HkParsers.splitNoteBlocks(text).forEach((block) => {
+    if (block.code) container.appendChild(window.HkParsers.createCodeBlock(block.text));
+    else breakLines(block.text).split("\n").forEach(addLine);
   });
 };
 
@@ -439,7 +443,7 @@ const renderNotesOverview = () => {
     group.forEach(item=>{
       const card=document.createElement("section");card.className="article-note";
       if(item.quote){const quote=document.createElement("blockquote");quote.textContent=item.quote;card.appendChild(quote);}
-      const text=document.createElement("p");text.textContent=item.text;card.appendChild(text);
+      const text=document.createElement("p");window.HkParsers.renderNote(text,item.text);card.appendChild(text);
       const edit=document.createElement("button");edit.type="button";edit.className="text-button";edit.textContent=t("sidebar.openNote");
       const source=state.pageKey, tabId=state.tabId;
       edit.addEventListener("click",async()=>{

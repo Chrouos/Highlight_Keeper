@@ -3196,7 +3196,7 @@ const createPanelEntryElement = (entry, options = {}) => {
     // 掃列表時一眼分得出「這是原文在講什麼」與「這是額外補的」。
     const extraPrefix = t("ai.extraNotePrefix");
     const sourcePrefix = t("ai.sourceNotePrefix");
-    HkParsers.breakNoteLines(noteText).split("\n").forEach((line) => {
+    const addNoteLine = (line) => {
       const trimmed = line.trim();
       if (!trimmed) return;
 
@@ -3223,6 +3223,10 @@ const createPanelEntryElement = (entry, options = {}) => {
         : "hk-note-line";
       row.textContent = trimmed;
       note.appendChild(row);
+    };
+    HkParsers.splitNoteBlocks(noteText).forEach((block) => {
+      if (block.code) note.appendChild(HkParsers.createCodeBlock(block.text));
+      else HkParsers.breakNoteLines(block.text).split("\n").forEach(addNoteLine);
     });
     item.appendChild(note);
   }
@@ -7261,7 +7265,7 @@ const showNoteTooltip = (text, targetEl, interactive = false) => {
   tooltip.appendChild(quote);
   const noteText = document.createElement("div");
   noteText.className = "hk-note-preview-text";
-  noteText.textContent = HkParsers.breakNoteLines(globalThis.HkReadingMargin?.formatNote(text) ?? text);
+  HkParsers.renderNote(noteText, globalThis.HkReadingMargin?.formatNote(text) ?? text, HkParsers.breakNoteLines);
   tooltip.appendChild(noteText);
   if(interactive){
     const edit=document.createElement("button");edit.type="button";edit.className="hk-note-preview-edit";edit.textContent=t("desk.editThought");
@@ -7272,7 +7276,7 @@ const showNoteTooltip = (text, targetEl, interactive = false) => {
   // measure while invisible to avoid position flash
   tooltip.style.visibility = "hidden";
   tooltip.style.display = "block";
-  const cardWidth = globalThis.HkReadingMargin?.isLongNote(text) ? 356 : 304;
+  const cardWidth = globalThis.HkReadingMargin?.noteWidth(text) ?? 356;
   const width = gutter?.width ?? Math.min(cardWidth, innerWidth - margin * 2);
   tooltip.style.width = `${width}px`;
 
@@ -7354,7 +7358,7 @@ const renderGuidedBar = () => {
 
   bar.querySelector(".hk-guided-dot").style.backgroundColor = color;
   bar.querySelector(".hk-guided-text").textContent = text.length > 80 ? text.slice(0, 80) + "…" : text;
-  bar.querySelector(".hk-guided-note").textContent = HkParsers.breakNoteLines(note);
+  HkParsers.renderNote(bar.querySelector(".hk-guided-note"), note, HkParsers.breakNoteLines);
   bar.querySelector(".hk-guided-note").style.display = note ? "block" : "none";
   bar.querySelector(".hk-guided-counter").textContent = `${index + 1} / ${steps.length}`;
   bar.querySelector(".hk-guided-prev").disabled = index === 0;

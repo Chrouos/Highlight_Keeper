@@ -370,7 +370,7 @@
       input.value=card.type==='quote'?(savedDraft?.note ?? entry?.note ?? ''):card.text;
       let preview,edit;
       if(card.type==='quote'){
-        preview=el('div','note-preview',input.value || tr('noThought'));preview.setAttribute('aria-label',tr('quoteThought'));
+        preview=el('div','note-preview');HkParsers.renderNote(preview,input.value || tr('noThought'));preview.setAttribute('aria-label',tr('quoteThought'));
         input.hidden=true;
         edit=button(tr('editCardThought'),null,()=>{
           if(!input.hidden){input.blur();return;}
@@ -381,13 +381,13 @@
         edit.addEventListener('mousedown',event=>event.preventDefault());
         node.append(preview);
         input.addEventListener('blur',()=>{
-          preview.textContent=input.value || tr('noThought');preview.hidden=false;input.hidden=true;
+          HkParsers.renderNote(preview,input.value || tr('noThought'));preview.hidden=false;input.hidden=true;
           edit.textContent=tr('editCardThought');edit.title=tr('editCardThought');reflowCards(card.id);
         });
       }
       input.addEventListener('input',()=>{
         const text=input.value;
-        if(preview)preview.textContent=text || tr('noThought');
+        if(preview)HkParsers.renderNote(preview,text || tr('noThought'));
         if(card.type==='note'){card.text=text;schedule(draftId(source,card.id),()=>updateCard(source,card,{text}));}
         else {if(entry)entry.note=text;schedule(draftId(source,card.id),()=>saveQuoteNote(source,card.highlightId,text));}
       });

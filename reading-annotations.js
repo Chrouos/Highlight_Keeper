@@ -1,6 +1,6 @@
 /* Read-only floating thoughts follow visible highlights. Only Pin writes a desk card. */
 (function(){
-  if(globalThis.HkPageAnnotations || !globalThis.HkDeskBridge || !globalThis.HkReadingMargin)return;
+  if(globalThis.HkPageAnnotations || !globalThis.HkDeskBridge || !globalThis.HkReadingMargin || !globalThis.HkParsers)return;
   const bridge=globalThis.HkDeskBridge;
   const tr=key=>globalThis.HkI18n?.t('desk.'+key)||key;
   let key='',emphasizedId=null,items=[],version=0,frame=0,frameFallback=0,reloadTimer,layoutWidth;
@@ -83,7 +83,7 @@
   const bindDrag=(node,{move,drop,cancel,preview,origin=()=>node.getBoundingClientRect()})=>{
     let drag=null;
     node.addEventListener('pointerdown',event=>{
-      if(drag||event.button!==0||event.target.closest('button'))return;
+      if(drag||event.button!==0||event.target.closest('button,.hk-note-code'))return;
       const {left,top}=origin();
       const thought=preview?.(),state=snapshot();
       const width=node.offsetWidth;
@@ -141,12 +141,12 @@
     const icon=document.createElementNS('http://www.w3.org/2000/svg','svg');for(const [name,value]of Object.entries({viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','stroke-width':'1.7','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'}))icon.setAttribute(name,value);
     const path=document.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('d','m16 3 5 5-4 1-4 5v4l-3-3-6 6 6-6-3-3h4l5-4 1-4Z');icon.append(path);pin.append(icon);
     const quote=document.createElement('p');quote.className='quote';quote.textContent=entry.text||'';
-    const text=document.createElement('p');text.className='text';text.textContent=entry.note;
+    const text=document.createElement('p');text.className='text';
     const summary=document.createElement('p');summary.className='summary';
     heading.append(label,collapse,pin);node.append(heading,quote,summary,text);root.append(node);
     const record={node,text,quote,summary,entry,leaving:false};
     const expand=()=>{if(!record.entry.compact&&!record.entry.peek)return;openId=record.entry.id;queue();};
-    node.addEventListener('click',event=>{if(!event.target.closest('button'))expand();});
+    node.addEventListener('click',event=>{if(!event.target.closest('button,.hk-note-code'))expand();});
     node.addEventListener('keydown',event=>{if(event.target===node&&(event.key==='Enter'||event.key===' ')){event.preventDefault();expand();}});
     bindHover(node,entry.id);
     collapse.addEventListener('click',event=>{event.stopPropagation();if(openId===record.entry.id)openId=null;else collapsedIds.add(record.entry.id);queue();});
@@ -193,12 +193,15 @@
       node.style.left=item.x+'px';node.style.top=item.y+'px';
     }
   };
-  const summarize=note=>note.replace(/^AI:\s*/,'').replace(/\s+/g,' ').trim();
+  const summarize=note=>{
+    const blocks=HkParsers.splitNoteBlocks(note.replace(/^AI:\s*/,'')),plain=blocks.filter(block=>!block.code);
+    return (plain.length?plain:blocks).map(block=>block.text).join(' ').replace(/\s+/g,' ').trim();
+  };
   const measure=(item,{long,width,compact},fontSize)=>{
     const node=document.createElement('article');node.className='thought'+(long?' long':'')+(compact?' compact':'');
     node.style.cssText=`left:-10000px;top:0;width:${width}px;visibility:hidden;--reader-font:${fontSize}px`;
     const quote=document.createElement('p');quote.className='quote';quote.textContent=item.text||'';
-    const text=document.createElement('p');text.className='text';text.textContent=item.note;
+    const text=document.createElement('p');text.className='text';HkParsers.renderNote(text,item.note);
     const summary=document.createElement('p');summary.className='summary';summary.textContent=summarize(item.note);
     node.append(quote,summary,text);root.append(node);
     const height=Math.ceil(node.getBoundingClientRect().height);node.remove();return height;
@@ -235,8 +238,8 @@
     // Hovering a passage expands its summary in place, without moving the other cards.
     const layout=placedItems.filter(item=>item.side!=='marker').map(item=>{
       if(!item.compact||item.id!==emphasizedId)return item;
-      const limit=innerHeight-reservedBottom,full=Math.min(measure(item,{...item,compact:false},settings.fontSize||14),limit-16);
-      return {...item,compact:false,peek:true,height:full,y:Math.max(16,Math.min(item.y,limit-full))};
+      const limit=innerHeight-reservedBottom,box={...item,...item.full,compact:false},full=Math.min(measure(item,box,settings.fontSize||14),limit-16);
+      return {...box,peek:true,height:full,y:Math.max(16,Math.min(item.y,limit-full))};
     });
     renderMarkers(placedItems.filter(item=>item.side==='marker'));
     const active=new Set(layout.map(item=>item.id));
@@ -254,7 +257,7 @@
     for(const item of layout){
       let record=notes.get(item.id);if(!record){record=make(item);notes.set(item.id,record);}
       clearTimeout(record.timer);record.leaving=false;record.node.classList.remove('leaving');record.entry=item;
-      if(record.text.textContent!==item.note)record.text.textContent=item.note;
+      if(record.note!==item.note){record.note=item.note;HkParsers.renderNote(record.text,item.note);}
       record.summary.textContent=summarize(item.note);record.node.classList.toggle('compact',Boolean(item.compact));record.node.tabIndex=item.crowded?0:-1;
       record.node.style.setProperty('--annotation-color',annotationColor(item.color));record.node.classList.toggle('open',item.side==='open');record.quote.title=item.text||'';record.node.style.setProperty('--reader-font',(settings.fontSize||14)+'px');record.node.classList.toggle('long',item.long);record.quote.textContent=item.text||'';record.node.dataset.side=item.side;record.node.style.left=item.x+'px';record.node.style.top=item.y+'px';record.node.style.width=item.width+'px';record.node.style.maxHeight=item.height+'px';
       record.node.style.setProperty('--note-origin',item.rect&&item.x<item.rect.left?'right center':'left center');
