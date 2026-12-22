@@ -17,7 +17,7 @@
     :host{all:initial;position:fixed!important;inset:0!important;pointer-events:none!important;z-index:2147483644!important;color-scheme:light dark}
     *{box-sizing:border-box}
     .margin{--paper:light-dark(#fafbfe,#252932);--ink:light-dark(#2b3242,#e4e9f3);--sub:light-dark(#656e80,#a9b3c7);--line:light-dark(#b5bfd4,#65728d);--blue:light-dark(#425fba,#acbfff);font:13px/1.8 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang TC',sans-serif;color:var(--ink)}
-    .thought{--bar:light-dark(oklch(from var(--annotation-color,#e8edf8) calc(l - .12) calc(c * 1.8) h),var(--annotation-color,#e8edf8));--tint:color-mix(in srgb,var(--annotation-color,#e8edf8) 16%,light-dark(#fff,#252932));position:fixed;pointer-events:auto;transition:opacity 160ms ease,transform 160ms ease;overflow:auto;overscroll-behavior:contain;background-color:var(--tint);box-shadow:0 4px 14px #28374d1f,0 1px 3px #28374d14;border:1px solid light-dark(#d9deea,#454d5e);border-left:3px solid var(--bar);border-radius:8px;padding:9px 11px 10px;cursor:grab;touch-action:pan-y}
+    .thought{--bar:light-dark(oklch(from var(--annotation-color,#e8edf8) calc(l - .12) calc(c * 1.8) h),var(--annotation-color,#e8edf8));--tint:light-dark(color-mix(in srgb,var(--annotation-color,#e8edf8) 16%,#fff),color-mix(in srgb,var(--annotation-color,#e8edf8) 6%,#24272f));position:fixed;pointer-events:auto;transition:opacity 160ms ease,transform 160ms ease;overflow:auto;overscroll-behavior:contain;background-color:var(--tint);box-shadow:0 4px 14px light-dark(#28374d1f,#0006),0 1px 3px light-dark(#28374d14,#0004);border:1px solid light-dark(#d9deea,#454d5e);border-left:3px solid var(--bar);border-radius:8px;padding:9px 11px 10px;cursor:grab;touch-action:pan-y}
     .thought.dragging{cursor:grabbing;user-select:none}
     .thought.emphasized{transform:scale(1.025);transform-origin:var(--note-origin,right top);z-index:1}
     .thought.entering,.thought.leaving{opacity:0}
@@ -195,7 +195,7 @@
   };
   const summarize=note=>{
     const blocks=HkParsers.splitNoteBlocks(note.replace(/^AI:\s*/,'')),plain=blocks.filter(block=>!block.code);
-    return (plain.length?plain:blocks).map(block=>block.text).join(' ').replace(/\s+/g,' ').trim();
+    return (plain.length?plain:blocks).map(block=>block.text).join(' ').replace(/=>/g,'→').replace(/\s+/g,' ').trim();
   };
   const measure=(item,{long,width,compact},fontSize)=>{
     const node=document.createElement('article');node.className='thought'+(long?' long':'')+(compact?' compact':'');

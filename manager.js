@@ -1763,7 +1763,7 @@ const renderPageDetail = (page) => {
 
   const aiNote = state.notes?.[page.url];
   if (aiNote?.context || aiNote?.note) {
-    aiContent.textContent = window.HkParsers.breakNoteLines(aiNote.context || aiNote.note);
+    window.HkParsers.renderNote(aiContent, aiNote.context || aiNote.note, window.HkParsers.breakNoteLines, { headings: true });
     aiSection.style.display = "";
   } else {
     aiContent.textContent = t("manager.emptyAiNote");

@@ -5,7 +5,7 @@
   const bridge = globalThis.HkDeskBridge;
   const tr = (key, params) => globalThis.HkI18n?.t(`desk.${key}`, params) || key;
   let host, shadow, canvas, dock, tray, status, collapseButton, thoughtsButton, aiPanel, settingsPanel, undoBar;
-  let contextButton,context='',contextOpen=true,contextRevision=0;
+  let contextButton,context='',contextOpen=true,contextCollapsed=null,contextRevision=0;
   const contextId='article-context';
   // Read on use: the saved language loads after this script runs.
   const contextLabel=()=>globalThis.HkI18n?.t('sidebar.tab.context')||'Context';
@@ -179,7 +179,7 @@
       return actions;
     };
     dock.append(action('plus',tr('newNote'),null,()=>addNote()),action('excerpts',tr('materials'),null,()=>toggleTray()));
-    contextButton=action('reading',contextLabel(),null,()=>{contextOpen=!contextOpen;renderContext();});dock.append(contextButton);
+    contextButton=action('reading',contextLabel(),null,()=>{contextOpen=!contextOpen;contextCollapsed=false;renderContext();});dock.append(contextButton);
     thoughtsButton=action('eyeOff','',null,toggleThoughts);updateThoughtsControl();dock.append(thoughtsButton);
     const aiMenu=menu(tr('aiTools'));
     aiMenu.append(action('reading',tr('copyPrompt'),null,copyPrompt),action('back',tr('pasteReply'),null,()=>showAIFlow(false)));
@@ -338,10 +338,16 @@
     node.style.left=p.x+'px';node.style.top=p.y+'px';
     node.style.maxHeight=Math.max(140,innerHeight-p.y-85)+'px';
   };
+  // Without room beside the article, start as a title bar instead of covering the text.
+  const fitContext = () => {
+    const right=contextCollapsed===null?bridge.articleRight?.():null;
+    if(Number.isFinite(right))contextCollapsed=innerWidth-right<preferences.width+24;
+  };
   const activeCards = () => {
     const cards=desk.cards.filter(card=>card.type!=='context');
+    if(context&&contextOpen)fitContext();
     if(context&&contextOpen)cards.push(desk.cards.find(card=>card.type==='context')||{
-      id:contextId,type:'context',x:Math.max(8,innerWidth-preferences.width-16),y:16,collapsed:false,
+      id:contextId,type:'context',x:Math.max(8,innerWidth-preferences.width-16),y:16,collapsed:Boolean(contextCollapsed),
     });
     return cards;
   };
@@ -404,7 +410,7 @@
     }
     if(card.type==='context'){
       node.id=contextId;
-      node.append(el('div','context-text',context));
+      const body=el('div','context-text');body.dataset.source=context;HkParsers.renderNote(body,context,undefined,{headings:true});node.append(body);
     }else{
       const input=el('textarea');input.setAttribute('aria-label',tr(card.type==='quote'?'quoteThought':'freeNote'));input.placeholder=tr('notePlaceholder');
       const savedDraft=drafts.get(draftId(source,`highlight:${card.highlightId}`));
@@ -533,12 +539,13 @@
     else if(!card)createCard(activeCards().find(item=>item.type==='context'));
     else {
       const body=card.querySelector('.context-text');
-      if(body.textContent!==context)body.textContent=context;
+      if(body.dataset.source!==context){body.dataset.source=context;HkParsers.renderNote(body,context,undefined,{headings:true});}
     }
     updateCollapseControl();reflowCards();
   };
   const setContext = (notes,source) => {
     context=notes?.[source]?.context||notes?.[source]?.note||'';
+    contextCollapsed=null;
     renderContext();
   };
   const load = async () => {
@@ -553,7 +560,7 @@
       if(token!==loadSeq||source!==bridge.key())return;
       if(version!==mutationVersion)return load();
       desk=M.normalize(stored[M.KEY]?.[source]);highlights=Array.isArray(items)?items:[];
-      if(revision===contextRevision){const note=stored[generatedNotesKey]?.[source];context=note?.context||note?.note||'';}
+      if(revision===contextRevision){const note=stored[generatedNotesKey]?.[source];context=note?.context||note?.note||'';contextCollapsed=null;}
       for(const draft of drafts.values())if(draft.source===source&&draft.action)desk=M.patch(desk,draft.action);
       render();announce(failed.size?tr('saveFailed'):pending?tr('saving'):tr('saved'));
     }catch(error){if(token===loadSeq)fail(error);}

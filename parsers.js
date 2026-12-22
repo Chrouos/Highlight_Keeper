@@ -64,11 +64,51 @@
     return pre;
   };
 
+  // 一行文字的角色：「例子：」這類小標、「=>」推論，或編號小節（只有脈絡使用）。
+  const NOTE_LABEL = /^((?!\d|https?:)[^：:\s]{1,8}[：:]|[A-Za-z][A-Za-z ]{1,23}:(?=\s))\s*(.+)$/i;
+  const parseNoteLine = (line, headings = false) => {
+    const text = line.trim();
+    if (!text) return { kind: "blank" };
+    if (headings && /^\d+[.、)]\s*\S/.test(text) && Array.from(text).length <= 60) return { kind: "heading", text };
+    const arrow = text.match(/^=>\s*(.+)$/);
+    if (arrow) return { kind: "arrow", text: arrow[1] };
+    const labeled = text.match(NOTE_LABEL);
+    if (labeled) return { kind: "label", label: labeled[1], text: labeled[2] };
+    return { kind: "text", text: line };
+  };
+
+  const styledSpan = (css, text = "") => {
+    const span = document.createElement("span");
+    span.style.cssText = css;
+    span.textContent = text;
+    return span;
+  };
+  const renderNoteLines = (text, { headings, first }) => {
+    const ai = first && text.match(/^\s*AI[ \t]*[:：]\s*/);
+    const rows = [];
+    let gap = false;
+    (ai ? text.slice(ai[0].length) : text).split("\n").forEach((line) => {
+      const part = parseNoteLine(line, headings);
+      if (part.kind === "blank") { gap = true; return; }
+      const heading = part.kind === "heading";
+      const space = !rows.length ? "0" : heading ? "1em" : gap ? ".7em" : ".25em";
+      const row = styledSpan(`display:block;margin:${space} 0 0;text-wrap:pretty${heading ? ";font-weight:600" : part.kind === "arrow" ? ";padding-left:1.4em;text-indent:-1.4em" : ""}`);
+      if (ai && !rows.length) row.append(styledSpan("display:inline-block;margin-right:.55em;padding:0 .4em;border-radius:4px;font-size:.75em;font-weight:600;line-height:1.5;background:color-mix(in srgb,currentColor 12%,transparent)", "AI"));
+      if (part.kind === "label") row.append(styledSpan("font-weight:600", part.label), part.label.endsWith("：") ? "" : " ");
+      if (part.kind === "arrow") row.append(styledSpan("display:inline-block;width:1.4em;text-indent:0;opacity:.65", "→"));
+      row.append(part.text);
+      rows.push(row);
+      gap = false;
+    });
+    return rows;
+  };
+
   // 顯示一則心得。formatText 只處理一般文字，``` 區塊保留原本的空白與換行。
-  const renderNote = (container, text, formatText = (value) => value) => {
+  // 樣式同樣寫在元素上，網站的 CSS 才不會改變它。
+  const renderNote = (container, text, formatText = (value) => value, { headings = false } = {}) => {
     container.replaceChildren(
-      ...splitNoteBlocks(text).map((block) =>
-        block.code ? createCodeBlock(block.text) : document.createTextNode(formatText(block.text))
+      ...splitNoteBlocks(text).flatMap((block, index) =>
+        block.code ? createCodeBlock(block.text) : renderNoteLines(formatText(block.text), { headings, first: index === 0 })
       )
     );
   };
@@ -873,6 +913,7 @@
     unescapeAiMarkdown,
     breakNoteLines,
     splitNoteBlocks,
+    parseNoteLine,
     createCodeBlock,
     renderNote,
     AI_SECTION_ALIASES,

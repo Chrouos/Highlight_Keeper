@@ -163,6 +163,10 @@ assert.deepEqual(P.splitNoteBlocks("前言\n```text\n" + diagram + "\n```\n說�
 assert.deepEqual(P.splitNoteBlocks("```\n" + diagram + "\n```"), [{ code: true, text: diagram }], "a note can be only a diagram");
 assert.deepEqual(P.splitNoteBlocks("```\na\n```\n```\nb\n```").map((block) => block.text), ["a", "b"], "adjacent diagrams stay separate");
 assert.deepEqual(P.splitNoteBlocks("```\n  a\r\n```").length, 1, "Windows line endings close a diagram");
+const kinds = (text, headings) => text.split("\n").map((line) => P.parseNoteLine(line, headings).kind);
+assert.deepEqual(kinds("說明\n例子：舊系統\nCore takeaway: short\n=> 推論\n"), ["text", "label", "label", "arrow", "blank"], "note lines get a role");
+assert.deepEqual(kinds("1. 小標\n2. 小標", true), ["heading", "heading"], "context sections have headings");
+assert.deepEqual(kinds("1. 清單\n12:30 開會\nhttps://a.test/x\n這是一句很長的話所以不是小標：內容"), ["text", "text", "text", "text"], "lists, times, links and sentences stay plain");
 for (const plain of ["一般心得", "用 ```inline``` 表示", "```\n還沒收尾"]) assert.deepEqual(P.splitNoteBlocks(plain), [{ code: false, text: plain }], "text without a complete fence is unchanged");
 const diagramMd = P.pageToMarkdown({ title: "T", url: "https://example.com/a", entries: [{ text: "Q", note: "前言\n```\n" + diagram + "\n```" }] });
 assert.ok(diagramMd.includes("  > ```\n" + diagram.split("\n").map((line) => "  > " + line).join("\n") + "\n  > ```"), "Markdown export keeps the diagram intact");

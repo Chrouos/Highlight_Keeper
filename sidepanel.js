@@ -466,7 +466,7 @@ const render = () => {
   const page = state.page;
   els.title.textContent = page?.title || t("sidebar.library");
   els.url.textContent = page?.url || "";
-  els.context.textContent = breakLines(state.context || "");
+  window.HkParsers.renderNote(els.context, state.context || "", breakLines, { headings: true });
   els.emptyContext.hidden = Boolean(state.context);
 
   const storedHighlights = Array.isArray(page?.highlights) ? page.highlights : [];

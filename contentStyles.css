@@ -3003,12 +3003,12 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 9px 11px 10px;
-  background: color-mix(in srgb, var(--annotation-color, #e8edf8) 16%, light-dark(#fff, #252932));
+  background: light-dark(color-mix(in srgb,var(--annotation-color, #e8edf8) 16%,#fff),color-mix(in srgb,var(--annotation-color, #e8edf8) 6%,#24272f));
   color: light-dark(#2b3242, #e4e9f3);
   border: 1px dashed light-dark(#8b95a9, #75829e);
   border-left: 3px solid light-dark(oklch(from var(--annotation-color,#e8edf8) calc(l - .12) calc(c * 1.8) h),var(--annotation-color,#e8edf8));
   border-radius: 8px;
-  box-shadow: 0 4px 14px #28374d1f, 0 1px 3px #28374d14;
+  box-shadow: 0 4px 14px light-dark(#28374d1f, #0006), 0 1px 3px light-dark(#28374d14, #0004);
   font-size: 14px;
   line-height: 1.6;
   white-space: pre-wrap;

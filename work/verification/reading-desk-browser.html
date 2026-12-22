@@ -28,6 +28,12 @@ let siteOn=true;window.HkDeskBridge={siteHighlighting:()=>({domain:'a-rather-lon
  let contextPanel=deskRoot.querySelector('.context-card');
  const contextButton=deskRoot.querySelector('[aria-controls="article-context"]');
  assert(contextPanel&&!contextPanel.hidden&&contextPanel.textContent.includes('Saved article context'),'saved context opens with the desk');
+ const collapsedAt=async right=>{HkDeskBridge.articleRight=()=>right;await HkReadingDeskUI.open();return deskRoot.querySelector('.context-card').classList.contains('collapsed');};
+ assert(await collapsedAt(innerWidth-40),'context starts as a title bar when it would cover the article');
+ contextButton.click();contextButton.click();
+ assert(!deskRoot.querySelector('.context-card').classList.contains('collapsed'),'asking for context shows its text');
+ assert(!await collapsedAt(200),'context opens in full beside a narrow article');
+ delete HkDeskBridge.articleRight;contextPanel=deskRoot.querySelector('.context-card');
  const contextHeader=contextPanel.querySelector('header');
  contextHeader.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true}));
  await wait(30);

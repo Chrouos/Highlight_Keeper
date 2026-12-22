@@ -43,7 +43,7 @@ HkPageAnnotations.reveal('a');await wait(100);
 const restored=[...marginRoot.querySelectorAll('.thought')].find(card=>card.querySelector('.quote').textContent===entries[0].text);
 if(!restored||marginRoot.querySelectorAll('.connector').length!==4)throw Error('reveal did not restore annotation');
 const a=restored.getBoundingClientRect(),b=cards[1].getBoundingClientRect();if(a.bottom>b.top&&b.bottom>a.top&&a.left<b.right&&b.left<a.right)throw Error('notes overlap');if(slotCalls||document.querySelector('#next').getBoundingClientRect().top!==nextTop)throw Error('article moved');for(let i=0;i<5;i++){HkPageAnnotations.refresh();await wait(70)}const again=restored.getBoundingClientRect();if(a.x!==again.x||a.y!==again.y)throw Error('position changed');
-if(restored.querySelector('.text').textContent!=='AI:\nFirst note\n=> A takeaway')throw Error('wrong AI note format');
+if([...restored.querySelector('.text').children].map(row=>row.textContent).join('|')!=='AIFirst note|→A takeaway')throw Error('wrong AI note format');
 restored.setPointerCapture=()=>{};
 const pointer=(type,x,y)=>restored.dispatchEvent(new PointerEvent(type,{bubbles:true,pointerId:1,button:0,clientX:x,clientY:y}));
 pointer('pointerdown',a.x+20,a.y+35);pointer('pointermove',a.x-180,a.y+355);await wait(90);

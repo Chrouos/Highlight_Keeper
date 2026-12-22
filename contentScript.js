@@ -7701,6 +7701,12 @@ globalThis.HkDeskBridge = {
     }
     return 'light';
   },
+  // 劃線所在文章欄位的右緣；頁面沒有劃線時無從判斷。
+  articleRight: () => {
+    const edges = [...document.querySelectorAll(`.${HIGHLIGHT_CLASS}`)].slice(0, 20)
+      .map(mark => (getHighlightColumn(mark) || mark.getBoundingClientRect()).right).filter(right => right > 0);
+    return edges.length ? Math.max(...edges) : null;
+  },
   anchors: ids => {
     const viewport = { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
     const clips = new Map();
