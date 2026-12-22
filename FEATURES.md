@@ -1,6 +1,6 @@
-# Highlight Keeper — 功能總清單
+# Highlight Keeper 功能總清單
 
-盤點自 `manifest.json` / `sidepanel.*` / `contentScript.js` / `manager.*` / `parsers.js` / `share-link.js` / `i18n.js`。
+對應版本 1.8.1。操作步驟見 [README](README.md)，版本差異見 [更新紀錄](CHANGELOG.md)。
 
 ---
 
@@ -25,10 +25,14 @@
 |---|---|---|
 | B1 | 本頁劃線 | 點文字跳回原文，點圖釘切換釘選 |
 | B2 | 自由便條與釘選卡片 | 可拖曳與收合。刪除劃線或自由便條後可復原 |
-| B3 | 自動註解 | 將畫面內劃線的心得顯示為浮動卡片，以連線指向原文 |
+| B3 | 頁邊註記 | 將畫面內劃線的心得顯示為卡片，以連線指向原文；空間不足時縮成摘要或小標記 |
 | B4 | 閱讀設定 | 切換自動批註或僅 hover，調整心得字級與釘選面板寬度 |
 | B5 | AI 整理 | 複製 Prompt、開啟 AI 服務與貼回回覆 |
 | B6 | 進階設定 | 從「更多」開啟側邊欄的設定頁 |
+| B7 | 收起／展開註記 | 一次收起或恢復所有頁邊註記，套用到所有網頁 |
+| B8 | 滑過預覽 | 滑鼠停在劃線或小標記上，心得顯示在旁邊 |
+| B9 | 網站開關 | 一鍵停用或啟用目前網站的標註，與黑白名單共用設定 |
+| B10 | 心得排版 | 小標題、箭頭、AI 標示與等寬文字區塊；儲存的文字不變 |
 
 ## C. 側邊欄
 
@@ -46,12 +50,12 @@
 | C8 | 重點整理 | 短文 3～4 段、中篇 5～7 段、長文 8～12 段；另選最多 3～5 個必要名詞，不占段落名額。依回覆順序排列，預覽時也保存解釋 |
 | C9 | 我的筆記 | 集中查看心得與自由便條，回工作桌編寫 |
 | C10 | 分享與工具 | 本頁提供分享、Markdown、JSON 與刪除；頂部提供管理所有筆記；設定集中語言、字級、色票、AI 與備份 |
-| C12 | 刪除單項 | 名詞解釋與重點整理每項都能刪除，連同頁面標記；頁面上找不到標記的項目會標示出來 |
-| C11 | 跨分頁同步 | 切換文章時載入對應資料；開啟 AI 時保留來源文章，套用前驗證網址或原文片段 |
+| C11 | 刪除單項 | 名詞解釋與重點整理每項都能刪除，連同頁面標記；頁面上找不到標記的項目會標示出來 |
+| C12 | 跨分頁同步 | 切換文章時載入對應資料；開啟 AI 時保留來源文章，套用前驗證網址或原文片段 |
 | C13 | 標註顏色 | 自訂色票，也可將舊的深色標註換成淺色 |
 | C14 | AI 設定 | 選擇服務與模型、設定分類配色，或開啟套用前預覽 |
 
-## D. 筆記總覽 manager.html
+## D. 收藏總覽
 
 | # | 功能 | 說明 |
 |---|---|---|
@@ -67,8 +71,8 @@
 | D10 | 整理重複頁面 | 只合併正規化後相同的網址；不同路徑或內容參數分開保留 |
 | D11 | GitHub 備份 | Token / repo / branch / path，上傳、下載、分類下載；repo 需先有第一個 commit |
 | D12 | 匯出此分類 | 依目前篩選匯出 |
-| D14 | 自動同步 | 每 N 分鐘逐頁三方比對 GitHub；只有一邊變動才同步，兩邊都變動的頁面不動，在此選擇版本 |
-| D13 | 語言切換 | — |
+| D13 | 自動同步 | 每 N 分鐘逐頁三方比對 GitHub；只有一邊變動才同步，兩邊都變動的頁面不動，在此選擇版本 |
+| D14 | 語言切換 | 繁體中文與英文 |
 
 ## E. 分享／匯入（share-link.js）
 
@@ -85,4 +89,4 @@
 | F1 | `normalizePageKey` 網址正規化（移除追蹤參數、保留已辨識的內容參數）|
 | F2 | `pageToMarkdown` 轉 Markdown（標籤／重點／摘要／脈絡／個人筆記／心智圖）|
 | F3 | AI 回覆解析：脈絡 / 名詞解釋 / 重點整理 / 閱讀地圖 / 標籤分段；相容舊版 `===重點===` 標記與反斜線跳脫的 Markdown |
-| F4 | storage keys：`hkColorPalette`、`hkLastColor`、`hkAISettings`、`__hk_page_meta__`、`hkGeneratedNotes`、`hkPersonalNotes`、`hkMindmaps`、`hkGithubSyncSettings`、`hkAutoSyncState`、`hkPanelSide`（僅讀取舊設定）、`hkPanelPosition`、`hkPanelFontScale`、`hkLang` |
+| F4 | storage keys：`hkColorPalette`、`hkLastColor`、`hkAISettings`、`__hk_page_meta__`、`hkGeneratedNotes`、`hkPersonalNotes`、`hkMindmaps`、`hkGithubSyncSettings`、`hkAutoSyncState`、`hkReadingDesks`、`hkReadingPreferences`、`hkPanelSide`（僅讀取舊設定）、`hkPanelPosition`、`hkPanelFontScale`、`hkLang` |
