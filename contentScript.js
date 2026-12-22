@@ -7201,22 +7201,23 @@ const readingColumns = new WeakMap();
 const NOTE_SPACE = 254;
 const MARKER_SPACE = 34;
 // 寬版頁面的 article 會佔滿視窗，兩側看似沒有空間。改用段落與附近內容的實際範圍，
-// 同一高度的圖片或其他欄位也算進去，註記才不會蓋住它們。
+// 旁邊的圖片與附近的文字也算進去，註記才不會蓋住它們；段落下方的寬圖不算，否則註記會被推離文字。
 const measureReadingColumn = (article, block, blockRect) => {
   const articleRect = article.getBoundingClientRect();
   const size = [innerWidth, articleRect.width, articleRect.height, blockRect.width, blockRect.height].map(Math.round).join();
   let saved = readingColumns.get(block);
   if (saved?.size !== size) {
-    const bottom = blockRect.bottom + 240;
     const range = document.createRange();
     let { left, right } = blockRect;
     let textLeft = Infinity, textRight = -Infinity;
     for (const element of [block, ...article.querySelectorAll(`${TEXT_BLOCKS},figure,img,video,iframe,canvas,table`)]) {
       if (element !== block && element.contains(block)) continue;
       const outer = element.getBoundingClientRect();
+      const isText = element.matches(TEXT_BLOCKS);
+      const bottom = blockRect.bottom + (isText ? 240 : 0);
       if (!outer.width || !outer.height || outer.bottom <= blockRect.top || outer.top >= bottom) continue;
       let rect = outer;
-      if (element.matches(TEXT_BLOCKS)) {
+      if (isText) {
         range.selectNodeContents(element);
         rect = range.getBoundingClientRect();
         if (!rect.width) continue;
