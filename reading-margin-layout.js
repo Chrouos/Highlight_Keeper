@@ -1,6 +1,6 @@
 /* Floating annotations are ordered by source and linked to visible highlights. */
 (function(root){
-  const edge=16,articleGap=18,markerSize=24;
+  const edge=16,articleGap=18,markerSize=24,summaryWidth=240;
   const gutterBoxes=(column,viewport,preferred,minimum,anchor)=>{
     const right=viewport-edge-column.right-articleGap;
     const left=column.left-articleGap-edge;
@@ -87,7 +87,7 @@
     const bottom=Math.max(edge+1,height-reservedBottom),pinned=new Set(pinnedIds);
     const order=(a,b)=>a.rect.top-b.rect.top||a.rect.left-b.rect.left||String(a.id).localeCompare(String(b.id));
     const eligible=items.filter(item=>item&&typeof item.note==='string'&&item.note.trim()&&!pinned.has(item.id));
-    const cardHeight=(item,box)=>Math.min(Math.max(1,Number(measure?measure(item,box):box.compact?52:item.height)||180),bottom-edge);
+    const cardHeight=(item,box)=>Math.min(Math.max(1,Number(measure?measure(item,box):box.compact?34:item.height)||180),bottom-edge);
     // An opened marker reads beside its source, above or below, never on top of it when there is room.
     // It opens from the marker toward the free side, so it covers as little text as possible.
     const openCard=(item,marker)=>{
@@ -143,8 +143,8 @@
         const small=compact&&item.id!==openId;
         const boxes=noteBoxes(item,width).map(box=>{
           const full={x:box.x,width:box.width};
-          if(!small||box.width<=304)return {...box,full,compact:small,crowded:compact};
-          return {...box,full,x:box.lane==='left'?box.x+box.width-304:box.x,width:304,compact:small,crowded:compact};
+          if(!small||box.width<=summaryWidth)return {...box,full,compact:small,crowded:compact};
+          return {...box,full,x:box.lane==='left'?box.x+box.width-summaryWidth:box.x,width:summaryWidth,compact:small,crowded:compact};
         });
         if(!boxes.length){unplaced.push(item);continue;}
         if(previousLane&&boxes[1]?.lane===previousLane)boxes.reverse();
@@ -177,7 +177,7 @@
       }
       return {lanes,unplaced,deferred};
     };
-    // Full cards that push each other far from their sources become two-line summaries instead.
+    // Full cards that push each other far from their sources become one-line summaries instead.
     // Leaving that state needs more room than entering it, so scrolling does not flip back and forth.
     const drift=item=>Math.abs(item.y-Math.max(edge,Math.min(item.rect.top,bottom-item.height)));
     const isCrowded=({lanes,deferred})=>deferred>0||Object.values(lanes).some(lane=>lane.length>2&&lane.some(item=>drift(item)>(wasCrowded?40:80)));

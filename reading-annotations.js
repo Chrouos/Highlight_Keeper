@@ -31,12 +31,11 @@
     .thought.long{padding:10px 12px}
     .thought.open{z-index:2}
     .summary{display:none;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:var(--reader-font,14px);line-height:1.5;color:var(--ink)}
-    .thought.compact{padding:6px 11px 7px;overflow:hidden;cursor:pointer}
-    .thought.compact .text{display:none}.thought.compact .summary{display:block}
-    .thought.compact .quote{margin:0 0 1px}
-    .thought.compact .label{top:1px;right:2px}
+    .thought.compact{padding:5px 11px;box-shadow:0 1px 3px light-dark(#28374d1f,#0006);overflow:hidden;cursor:pointer}
+    .thought.compact .text,.thought.compact .quote{display:none}.thought.compact .summary{display:block}
+    .thought.compact .label{top:3px;right:2px}
     .thought.compact:not(:hover):not(:focus-within) .label{opacity:0}
-    .thought.compact:hover .quote,.thought.compact:focus-within .quote{margin-right:44px}
+    .thought.compact:hover .summary,.thought.compact:focus-within .summary{margin-right:44px}
     .thought:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
     .thought.linked{border-color:var(--blue);border-left-color:var(--bar)}
     .marker{position:fixed;display:flex;align-items:center;justify-content:center;width:24px;height:24px;margin:0;padding:0;pointer-events:auto;border:1px solid light-dark(#0000002e,#ffffff40);border-radius:7px;background:var(--annotation-color,#e8edf8);color:#2b3242;box-shadow:0 1px 4px #28374d26;cursor:pointer}
@@ -306,7 +305,7 @@
     });
     const previousLanes=layoutWidth===innerWidth?new Map([...notes].filter(([,record])=>!record.leaving).map(([id,record])=>[id,record.entry.lane])):undefined;
     layoutWidth=innerWidth;
-    const placedItems=HkReadingMargin.overlayLayout(candidates,{openId,wasCrowded:crowded,width:innerWidth,height:innerHeight,pinnedIds:state.pinnedIds,obstacles:state.obstacles,contextRect:state.contextRect,previousLanes,reservedBottom,automatic:mode!=='hover',measure:(item,box)=>measure(item,box,settings.fontSize||14)});
+    const placedItems=HkReadingMargin.overlayLayout(candidates,{openId,wasCrowded:crowded,width:innerWidth,height:innerHeight,pinnedIds:state.pinnedIds,obstacles:[...state.obstacles,...(bridge.siteObstacles?.(anchors.map(item=>item.column))||[])],contextRect:state.contextRect,previousLanes,reservedBottom,automatic:mode!=='hover',measure:(item,box)=>measure(item,box,settings.fontSize||14)});
     crowded=placedItems.some(item=>item.crowded);
     if(!placedItems.some(item=>item.id===openId&&(item.side==='open'||item.crowded)))openId=null;
     // Hovering a passage expands its summary in place, without moving the other cards.

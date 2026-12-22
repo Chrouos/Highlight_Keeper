@@ -1,6 +1,6 @@
 # Chrome 線上應用程式商店上架資料
 
-適用版本：1.8.2。上傳檔案：`dist/Highlight-Keeper-1.8.2.zip`。
+適用版本：1.8.3。上傳檔案：`dist/Highlight-Keeper-1.8.3.zip`。
 
 簡短說明取自 `manifest.json` 的 `description`，後台無法直接修改。
 

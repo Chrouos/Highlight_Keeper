@@ -7258,6 +7258,22 @@ const getHighlightColumn = (mark) => {
   return measureReadingColumn(article, block, block.getBoundingClientRect());
 };
 
+const SITE_NAVIGATION = "nav,aside,[role=navigation],[role=complementary],[role=note],[role=doc-footnote],.ltx_note_content";
+// 文章兩側的網站目錄與旁註，頁邊註記要避開。橫跨正文的導覽列不算，否則兩側都沒有位置。
+const getSiteObstacles = (columns) => {
+  const boxes = columns.filter(Boolean);
+  if (!boxes.length) return [];
+  const range = document.createRange();
+  return [...document.querySelectorAll(SITE_NAVIGATION)].flatMap(element => {
+    if (element.checkVisibility && !element.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return [];
+    range.selectNodeContents(element);
+    const { left, right, top, bottom } = range.getBoundingClientRect();
+    if (right <= left || bottom <= 0 || top >= innerHeight || right <= 0 || left >= innerWidth) return [];
+    if (boxes.some(column => left < column.right - 1 && right > column.left + 1)) return [];
+    return [{ left, right, top, bottom }];
+  });
+};
+
 const clipAnnotationRect = (rect, clip) => {
   const left = Math.max(rect.left, clip.left), right = Math.min(rect.right, clip.right);
   const top = Math.max(rect.top, clip.top), bottom = Math.min(rect.bottom, clip.bottom);
@@ -7817,6 +7833,7 @@ globalThis.HkDeskBridge = {
       return anchors.length ? [{ ...anchors[0], fragments: anchors.flatMap(anchor => anchor.fragments) }] : [];
     });
   },
+  siteObstacles: columns => getSiteObstacles(columns),
   focus: (key, id) => {
     if (key !== pageKey) return false;
     if (!document.querySelector(`[${HIGHLIGHT_ATTR}="${CSS.escape(id)}"]`)) return false;

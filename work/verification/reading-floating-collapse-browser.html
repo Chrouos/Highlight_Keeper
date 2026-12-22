@@ -102,6 +102,12 @@ const realAnchors=new Function('globalThis',`const HIGHLIGHT_ATTR='data-highligh
   const getHighlightVisualRect=mark=>mark.getBoundingClientRect(),getHighlightVisualElement=mark=>mark;
   ${helpers}\n${script.slice(bridgeStart,bridgeEnd+3)}\nreturn globalThis.HkDeskBridge.anchors;`)({});
 if(realAnchors(['b']).length!==1)throw Error('a visible annotation lost its source');
+const siteObstacles=new Function(`${helpers}\nreturn getSiteObstacles;`)();
+const siteNav=document.createElement('nav');siteNav.textContent='Contents';siteNav.style.cssText='position:fixed;left:10px;top:50px;width:120px';document.body.append(siteNav);
+if(siteObstacles([{left:300,right:900}]).length!==1)throw Error('notes must avoid the site navigation beside the article');
+if(siteObstacles([{left:0,right:900}]).length)throw Error('navigation across the article must not block both sides');
+siteNav.style.visibility='hidden';if(siteObstacles([{left:300,right:900}]).length)throw Error('hidden navigation must not take space');
+siteNav.remove();
 scrollRegion.scrollTop=Math.ceil(mark.getBoundingClientRect().bottom-scrollRegion.getBoundingClientRect().top+3);
 if(mark.getBoundingClientRect().bottom<=0||realAnchors(['b']).length)throw Error('a source hidden by the article scroll region still has an anchor');
 scrollRegion.scrollTop=0;
