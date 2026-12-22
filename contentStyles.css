@@ -3014,15 +3014,6 @@
   white-space: pre-wrap;
   animation: hk-note-preview-appear 130ms ease-out;
 }
-.hk-note-preview-quote {
-  margin: 0 0 5px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 11px;
-  line-height: 1.5;
-  color: light-dark(#656e80, #a9b3c7);
-}
 /* The passage paired with the hovered or opened note. A passage spans several lines and
    elements, so mark it with fill and underline; any outline would split it into boxes. */
 .hk-highlight.hk-highlight-linked,

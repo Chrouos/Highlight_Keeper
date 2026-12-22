@@ -13,7 +13,7 @@ console.log('Highlight clicks locate existing thoughts or show a read-only previ
 const hoverStart=source.indexOf('const isFarFrom =');
 const hoverEnd=source.indexOf('document.addEventListener("mouseup",',hoverStart);
 const handlers={};let pending=null;const emphasized=[];let shown=true;
-const hoverContext={document:{addEventListener:(type,fn)=>{handlers[type]=fn}},HIGHLIGHT_CLASS:'hk-highlight',HIGHLIGHT_ATTR:'data-highlight-id',HkPageAnnotations:{emphasize:id=>{emphasized.push(id);return shown}},clearTimeout:id=>{if(id===7)pending=null},setTimeout:fn=>{pending=fn;return 7},tooltipHideTimer:0,tooltipShowTimer:0,tooltipHighlight:null,highlightNoteTooltip:null,scheduleNoteTooltipHide(){},hideNoteTooltip(){},showNoteTooltip:(...args)=>{previews++;lastPreview=args}};let lastPreview=null;
+const hoverContext={document:{addEventListener:(type,fn)=>{handlers[type]=fn}},HIGHLIGHT_CLASS:'hk-highlight',HIGHLIGHT_ATTR:'data-highlight-id',HkPageAnnotations:{emphasize:id=>{emphasized.push(id);return shown}},clearTimeout:id=>{if(id===7)pending=null},setTimeout:fn=>{pending=fn;return 7},tooltipHideTimer:0,tooltipShowTimer:0,tooltipHighlight:null,highlightNoteTooltip:null,scheduleNoteTooltipHide(){},hideNoteTooltip(){},showNoteTooltip:()=>{previews++}};
 vm.runInNewContext(source.slice(hoverStart,hoverEnd),hoverContext);
 const hoverEvent={target:{closest:()=>mark}};
 handlers.mouseover(hoverEvent);
@@ -26,7 +26,7 @@ assert.deepEqual(emphasized,['one',null]);
 hoverContext.HkPageAnnotations.cardRect=()=>({left:900,right:1200,top:100,bottom:200});
 handlers.mouseover({...hoverEvent,clientX:850,clientY:150});assert.equal(pending,null,'a card next to the pointer needs no preview');
 handlers.mouseover({...hoverEvent,clientX:300,clientY:150});pending();
-assert.equal(previews,1,'a card far from the pointer still gets a preview by the text');assert.equal(lastPreview[2].besideText,true);
+assert.equal(previews,1,'a card far from the pointer still gets a preview by the text');
 previews=0;pending=null;emphasized.length=0;shown=false;
 handlers.mouseover(hoverEvent);
 assert.equal(previews,0,'the preview waits for the pointer to rest');

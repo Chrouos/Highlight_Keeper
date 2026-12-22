@@ -7202,6 +7202,14 @@ const NOTE_SPACE = 254;
 const MARKER_SPACE = 34;
 // 寬版頁面的 article 會佔滿視窗，兩側看似沒有空間。改用段落與附近內容的實際範圍，
 // 旁邊的圖片與附近的文字也算進去，註記才不會蓋住它們；段落下方的寬圖不算，否則註記會被推離文字。
+// 固定或黏著的導覽列、看不見的元素會隨捲動與段落重疊，不屬於正文。
+const isFloatingOrHidden = (element, article) => {
+  if (element.checkVisibility && !element.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return true;
+  for (let node = element; node && node !== article; node = node.parentElement) {
+    if (/^(fixed|sticky)$/.test(getComputedStyle(node).position)) return true;
+  }
+  return false;
+};
 const measureReadingColumn = (article, block, blockRect) => {
   const articleRect = article.getBoundingClientRect();
   const size = [innerWidth, articleRect.width, articleRect.height, blockRect.width, blockRect.height].map(Math.round).join();
@@ -7218,6 +7226,8 @@ const measureReadingColumn = (article, block, blockRect) => {
       const figure = isText && element.closest("figure,table");
       const bottom = blockRect.bottom + (isText && (!figure || figure.contains(block)) ? 240 : 0);
       if (!outer.width || !outer.height || outer.bottom <= blockRect.top || outer.top >= bottom) continue;
+      const widens = outer.left < left || outer.right > right;
+      if (element !== block && widens && isFloatingOrHidden(element, article)) continue;
       let rect = outer;
       if (isText) {
         range.selectNodeContents(element);
@@ -7294,7 +7304,7 @@ const getVisibleTranslatedRects = (entry, cache, viewport) => {
   });
 };
 
-const showNoteTooltip = (text, targetEl, { interactive = false, besideText = false } = {}) => {
+const showNoteTooltip = (text, targetEl, interactive = false) => {
   if (!text || !targetEl) return;
   const tooltip = ensureNoteTooltip();
   tooltipHighlight = { source: pageKey, id: targetEl.getAttribute(HIGHLIGHT_ATTR), text: getHighlightText(targetEl), note: text };
@@ -7302,8 +7312,6 @@ const showNoteTooltip = (text, targetEl, { interactive = false, besideText = fal
   const { innerWidth, innerHeight } = window;
   const margin = 12;
   const column = getHighlightColumn(targetEl) || rect;
-  // besideText：側邊已經有這則筆記的卡片，預覽改放在文字旁。
-  const gutter = besideText ? null : globalThis.HkReadingMargin?.gutter(column, innerWidth, 360, 180, rect);
   tooltip.replaceChildren();
   tooltip.classList.toggle("is-interactive", interactive);
   tooltip.setAttribute("role", interactive ? "dialog" : "tooltip");
@@ -7312,11 +7320,6 @@ const showNoteTooltip = (text, targetEl, { interactive = false, besideText = fal
   tooltip.style.colorScheme = globalThis.HkDeskBridge?.pageTheme?.() || "light dark";
   tooltip.style.setProperty("--annotation-color", targetEl.dataset.hkColor || targetEl.style.backgroundColor || DEFAULT_COLOR);
   tooltip.style.fontSize = `${globalThis.HkReadingDeskUI?.preferences?.()?.fontSize || 14}px`;
-  const quote = document.createElement("div");
-  quote.className = "hk-note-preview-quote";
-  quote.textContent = tooltipHighlight.text;
-  // 疊在正文上時原文就在旁邊，不重複顯示，少蓋一行。
-  if (gutter) tooltip.appendChild(quote);
   const noteText = document.createElement("div");
   noteText.className = "hk-note-preview-text";
   HkParsers.renderNote(noteText, globalThis.HkReadingMargin?.formatNote(text) ?? text, HkParsers.breakNoteLines);
@@ -7331,11 +7334,10 @@ const showNoteTooltip = (text, targetEl, { interactive = false, besideText = fal
   tooltip.style.visibility = "hidden";
   tooltip.style.display = "block";
   const cardWidth = globalThis.HkReadingMargin?.noteWidth(text) ?? 356;
-  // 沒有側邊空間時用欄寬換取較矮的預覽。
-  const width = gutter?.width ?? Math.min(Math.max(cardWidth, Math.min(480, column.right - column.left)), innerWidth - margin * 2);
-  // 疊在正文上時縮到文字寬度，不多蓋空白。
-  tooltip.style.width = gutter ? `${width}px` : "max-content";
-  tooltip.style.maxWidth = gutter ? "" : `${width}px`;
+  // 預覽一律貼著劃線，位置才可預期；用欄寬換取較矮的預覽，再縮到文字寬度，少蓋正文。
+  const width = Math.min(Math.max(cardWidth, Math.min(480, column.right - column.left)), innerWidth - margin * 2);
+  tooltip.style.width = "max-content";
+  tooltip.style.maxWidth = `${width}px`;
 
   const tooltipHeight = tooltip.offsetHeight;
   const maxTop = innerHeight - tooltipHeight - margin;
@@ -7344,10 +7346,9 @@ const showNoteTooltip = (text, targetEl, { interactive = false, besideText = fal
   const below = rect.bottom + gap;
   const above = rect.top - tooltipHeight - gap;
   const moreRoomBelow = innerHeight - rect.bottom > rect.top;
-  const fallbackTop = above >= margin || (below > maxTop && !moreRoomBelow) ? above : below;
-  const preferredTop = gutter ? rect.top : fallbackTop;
+  const preferredTop = above >= margin || (below > maxTop && !moreRoomBelow) ? above : below;
   const top = Math.max(margin, Math.min(preferredTop, maxTop));
-  const left = gutter?.x ?? Math.max(margin, Math.min(rect.left, innerWidth - (tooltip.offsetWidth || width) - margin));
+  const left = Math.max(margin, Math.min(rect.left, innerWidth - (tooltip.offsetWidth || width) - margin));
   tooltip.style.left = `${left}px`;
   tooltip.style.top = `${top}px`;
   tooltip.style.visibility = "visible";
@@ -7523,7 +7524,7 @@ document.addEventListener("mouseover", (event) => {
   }
   if (tooltipHighlight?.id === id && tooltipHighlight.note === note) return;
   // 停留一下才顯示，滑鼠只是經過時不打斷閱讀。
-  tooltipShowTimer = setTimeout(() => { if (target.isConnected) showNoteTooltip(note, target, { besideText: hasCard }); }, 250);
+  tooltipShowTimer = setTimeout(() => { if (target.isConnected) showNoteTooltip(note, target); }, 250);
 });
 
 document.addEventListener("mouseout", (event) => {
