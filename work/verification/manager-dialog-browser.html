@@ -4,7 +4,7 @@
 const stub=`<script>
 const page='https://example.com/a',other='https://example.com/b';
 const db={hkLang:'en',__hk_page_meta__:{[page]:{title:'First page',tags:['design']},[other]:{title:'Second page',tags:['reading']}},
- [page]:[{id:'1',text:'A passage',note:'A thought',color:'#fff5b8',url:page,createdAt:2}],[other]:[{id:'2',text:'Another',note:'',color:'#dfeefc',url:other,createdAt:1}]};
+ [page]:[{id:'1',text:'A passage',note:'A thought',color:'#fff5b8',url:page,createdAt:2},{id:'3',text:'Another passage',note:'',color:'#dfeefc',url:page,createdAt:2}],[other]:[{id:'2',text:'Another',note:'',color:'#dfeefc',url:other,createdAt:1}]};
 const event={addListener(){}};
 window.chrome={storage:{local:{get:async k=>k==null?structuredClone(db):Object.fromEntries([].concat(k).filter(x=>x in db).map(x=>[x,structuredClone(db[x])])),set:async o=>{Object.assign(db,o)},remove:async()=>{}},onChanged:event},runtime:{onMessage:event,sendMessage:async()=>({success:true})},tabs:{create:async()=>{}}};
 window.copied=[];Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{copied.push(text)}}});
@@ -12,6 +12,7 @@ window.copied=[];Object.defineProperty(navigator,'clipboard',{value:{writeText:a
 const output=document.getElementById('results');let checks=0;
 const assert=(ok,message)=>{if(!ok)throw Error(message);checks++;};
 const until=async(test,message)=>{for(let i=0;i<60;i++){if(test())return checks++;await new Promise(r=>setTimeout(r,25));}throw Error(message);};
+const page='https://example.com/a';
 (async()=>{
  const url=new URL('../../manager.html',location.href);
  const html=(await(await fetch(url)).text()).replace(/<head>/i,'<head><base href="'+new URL('.',url).href+'">'+stub);
@@ -47,6 +48,10 @@ const until=async(test,message)=>{for(let i=0;i<60;i++){if(test())return checks+
  await until(()=>doc.activeElement===remove,'focus returns to the delete button');
  escape();
  assert(!shown(detail)&&!$('.hk-manager').matches('[inert]')&&doc.activeElement===opener,'Escape closes details and returns to the page title');
+ opener.click();detail.querySelector('.hk-manager-detail-item-delete').click();$('#hk-manager-confirm-ok').click();
+ await until(()=>!opener.isConnected&&detail.querySelectorAll('.hk-manager-detail-item').length===1,'deleting a passage refreshes the details and list');
+ escape();
+ assert(doc.activeElement.dataset.url===page,'focus returns to the same page after the list is redrawn');
  const tags=$('#tagManagerBtn');tags.focus();tags.click();
  await until(()=>shown($('.hk-manager-tagmgr-dialog')),'tag organizer opens');
  escape();

@@ -779,6 +779,7 @@ const renderPageList = () => {
     openBtn.type = "button";
     openBtn.className = "hk-manager-card-open";
     openBtn.textContent = page.title;
+    openBtn.dataset.url = page.url;
     title.appendChild(openBtn);
     card.appendChild(title);
     const urlLink = document.createElement("a");
@@ -1267,7 +1268,10 @@ const hideDialog = (overlay) => {
   const { returnTo } = openDialog;
   openDialog = null;
   document.querySelector(".hk-manager")?.removeAttribute("inert");
-  if (returnTo?.isConnected) returnTo.focus();
+  // 清單可能在視窗開啟時重繪過，改找同一頁的新按鈕。
+  const target = returnTo?.isConnected ? returnTo : [...document.querySelectorAll(".hk-manager-card-open")]
+    .find((button) => button.dataset.url === returnTo?.dataset?.url);
+  target?.focus();
 };
 document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && !event.isComposing) openDialog?.close();
