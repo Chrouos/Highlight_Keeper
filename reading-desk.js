@@ -7,7 +7,8 @@
   let host, shadow, canvas, dock, tray, status, collapseButton, thoughtsButton, aiPanel, settingsPanel, undoBar;
   let contextButton,context='',contextOpen=true,contextRevision=0;
   const contextId='article-context';
-  const contextLabel=globalThis.HkI18n?.t('sidebar.tab.context')||'Context';
+  // Read on use: the saved language loads after this script runs.
+  const contextLabel=()=>globalThis.HkI18n?.t('sidebar.tab.context')||'Context';
   const generatedNotesKey='hkGeneratedNotes';
   let preferencesLoaded=false;
   let preferences={mode:"auto",fontSize:14,width:320},undoAction=null;
@@ -40,9 +41,20 @@
     .collapsed .context-text,.layout-collapsed .context-text{display:none}
     .tray-note-heading{font-size:12px;font-weight:500;color:var(--sub);margin:18px 0 4px}.tray-delete{display:flex;align-items:center;justify-content:center;flex:0 0 26px;height:28px;margin:9px 0;padding:5px;border:0;background:transparent;color:var(--sub);cursor:pointer;border-radius:4px}.tray-delete:hover{color:light-dark(#b44848,#efabab);background:var(--soft)}.tray-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:9px}.tray-heading h2{margin:0}.tray-clear{display:block;margin:0;padding:4px 0;white-space:nowrap;border:0;background:transparent;color:light-dark(#a44a4a,#e8a6a6);font:inherit;font-size:12px;cursor:pointer}.tray-delete:disabled,.tray-clear:disabled{opacity:.45;cursor:default}.tray-row{display:flex;align-items:flex-start;gap:8px;border-bottom:1px solid var(--line)}.tray-row .tray-source{flex:1;min-width:0;border:0;padding:12px 2px}.tray-row .tray-pin{display:flex;align-items:center;justify-content:center;flex:0 0 28px;height:28px;margin:9px 0;padding:5px;background:transparent;border:0;border-radius:5px;color:var(--sub);cursor:pointer}.tray-row .tray-pin:hover,.tray-row .tray-pin.is-pinned{background:var(--blue-soft);color:var(--blue)}
     .quote-card{width:var(--reader-width,320px);--source-ink:light-dark(var(--source-ink-light,var(--ink)),var(--source-ink-dark,var(--ink)));max-width:calc(100vw - 16px);background:var(--bg);border:1px solid var(--line);border-left:3px solid var(--source-ink);border-radius:7px;box-shadow:0 4px 16px #0000000a}.quote-card .head{padding:8px 10px;border-bottom:1px solid var(--line);font-size:11px}.quote-card .head .handle{min-width:0;color:var(--sub)}.quote-card .body{display:none}.quote-card .note-preview{border:0;padding:13px 15px;font-family:var(--read-font,-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang TC",sans-serif);font-size:var(--reader-font,14px);font-weight:400;line-height:1.75;letter-spacing:normal;color:var(--source-ink);white-space:pre-line;word-break:normal;line-break:strict;max-height:min(300px,42vh)}.quote-card .source{padding:4px}.quote-card .edit-thought{margin:0 11px 9px;color:var(--sub)}.quote-card textarea{margin:8px;width:calc(100% - 16px);border:1px dashed var(--line);border-radius:5px;background:var(--bg)}.layout-collapsed .body,.layout-collapsed textarea,.layout-collapsed .note-preview,.layout-collapsed .edit-thought{display:none}
-    .dock-menu{position:relative}.dock-menu summary{list-style:none;cursor:pointer;color:var(--sub);font-size:12px;padding:7px 9px;border-radius:7px;white-space:nowrap}.dock-menu summary::-webkit-details-marker{display:none}.dock-menu summary::after{content:'⌄';margin-left:7px;color:var(--sub)}.dock-menu[open] summary,.dock-menu summary:hover{background:var(--soft);color:var(--blue)}.dock-menu-actions{position:absolute;bottom:calc(100% + 12px);left:0;min-width:170px;padding:5px;background:var(--bg);border:1px solid var(--line);border-radius:9px;box-shadow:0 8px 28px #0002}.dock-menu-actions button{width:100%;text-align:left}.dock .save{border-left:1px solid var(--line);margin-left:5px;max-width:160px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .dock-menu{position:relative}.dock-menu summary{list-style:none;cursor:pointer;color:var(--sub);font-size:12px;padding:7px 9px;border-radius:7px;white-space:nowrap}.dock-menu summary::-webkit-details-marker{display:none}.dock-menu summary{display:flex;align-items:center;gap:8px}.dock-menu summary::after{content:'';width:5px;height:5px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg)}.dock-menu[open] summary::after{transform:translateY(1px) rotate(225deg)}.dock-menu[open] summary,.dock-menu summary:hover{background:var(--soft);color:var(--blue)}.dock-menu-actions{position:absolute;bottom:calc(100% + 12px);left:0;min-width:170px;padding:5px;background:var(--bg);border:1px solid var(--line);border-radius:9px;box-shadow:0 8px 28px #0002}.dock-menu-actions button{width:100%;text-align:left}.dock .save{border-left:1px solid var(--line);margin-left:5px;max-width:160px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
     .settings-panel label{display:grid;gap:5px;margin:14px 0;font-size:12px;color:var(--sub)}.settings-panel select{padding:8px;border:1px solid var(--line);border-radius:6px;color:var(--ink);background:var(--bg);width:100%}.settings-panel input{padding:0;margin:0}.settings-panel button{border:1px solid var(--line);border-radius:6px;padding:7px 10px;background:var(--soft);color:var(--ink)}.undo-bar{position:fixed;bottom:78px;left:50%;transform:translateX(-50%);pointer-events:auto;display:flex;gap:16px;align-items:center;max-width:calc(100vw - 32px);padding:10px 14px;background:var(--bg);border:1px solid var(--line);border-radius:8px;box-shadow:0 4px 18px #0001;font-size:12px}.undo-bar[hidden]{display:none}.undo-bar button{border:0;background:transparent;color:var(--blue);cursor:pointer;white-space:nowrap}
-    @media(max-width:500px){.dock{bottom:8px;width:calc(100vw - 16px)}.dock button{padding:7px}.dock .brand{display:none}.save{max-width:110px}.tray{bottom:110px}}
+    .undo-bar button{min-width:28px;min-height:28px}
+    @media(prefers-reduced-motion:no-preference){
+      button{transition:background-color 120ms ease,color 120ms ease,transform 120ms cubic-bezier(.23,1,.32,1)}
+      .dock button:active:not(:disabled),.tray button:not(.tray-item):active:not(:disabled),.head button:active{transform:scale(.97)}
+      .dock-menu-actions{transform-origin:left bottom;transition:opacity 150ms cubic-bezier(.23,1,.32,1),transform 150ms cubic-bezier(.23,1,.32,1)}
+      .undo-bar{transition:opacity 200ms cubic-bezier(.23,1,.32,1),transform 200ms cubic-bezier(.23,1,.32,1)}
+      @starting-style{.dock-menu-actions{opacity:0;transform:scale(.97)}.undo-bar{opacity:0;transform:translate(-50%,8px)}}
+    }
+    /* Margin notes avoid the measured panel, so panels fade without moving. */
+    .tray{transition:opacity 150ms ease}@starting-style{.tray{opacity:0}}
+    @media(max-width:760px){.dock>button>span{display:none}.dock>button{min-width:34px;min-height:34px;justify-content:center}}
+    @media(max-width:500px){.dock-menu:last-of-type .dock-menu-actions{left:auto;right:0;transform-origin:right bottom}.dock{bottom:8px;width:calc(100vw - 16px)}.dock button{padding:7px}.dock .brand{display:none}.save{max-width:110px}.tray{bottom:110px}}
   `;
   const el = (tag, className, text) => { const node = document.createElement(tag); if (className) node.className = className; if (text !== undefined) node.textContent = text; return node; };
   const button = (text, label, callback) => {const b=el('button','',text);b.type='button';if(label)b.setAttribute('aria-label',label);b.title=label||text;b.addEventListener('click',callback);return b;};
@@ -54,6 +66,7 @@
       note:'M14 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V10 M14 3v7h7 M14 3l7 7',
       excerpts:'M8 6h13 M8 12h13 M8 18h13 M3 6h.01 M3 12h.01 M3 18h.01',
       reading:'M12 6v15 M12 6C8 3 4 3 2 4v15c3-1 6-1 10 2 M12 6c4-3 8-3 10-2v15c-3-1-6-1-10 2',
+      settings:'M4 7h10 M18 7h2 M4 17h2 M10 17h10 M16 5v4 M8 15v4',
       eye:'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12 M12 9a3 3 0 1 0 0 6a3 3 0 0 0 0-6',
       eyeOff:'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12 M12 9a3 3 0 1 0 0 6a3 3 0 0 0 0-6 M4 4l16 16',
       off:'M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18 M5.6 5.6l12.8 12.8',
@@ -166,12 +179,12 @@
       return actions;
     };
     dock.append(action('plus',tr('newNote'),null,()=>addNote()),action('excerpts',tr('materials'),null,()=>toggleTray()));
-    contextButton=action('reading',contextLabel,null,()=>{contextOpen=!contextOpen;renderContext();});dock.append(contextButton);
+    contextButton=action('reading',contextLabel(),null,()=>{contextOpen=!contextOpen;renderContext();});dock.append(contextButton);
     thoughtsButton=action('eyeOff','',null,toggleThoughts);updateThoughtsControl();dock.append(thoughtsButton);
     const aiMenu=menu(tr('aiTools'));
     aiMenu.append(action('reading',tr('copyPrompt'),null,copyPrompt),action('back',tr('pasteReply'),null,()=>showAIFlow(false)));
     const moreMenu=menu(tr('moreTools'));
-    moreMenu.append(action('reading',tr('settings'),null,()=>showSettings()),action('reading',tr('advancedShortcut'),null,openAdvancedSettings),collapseButton,action('library',tr('organize'),null,openManager));
+    moreMenu.append(action('settings',tr('settings'),null,()=>showSettings()),action('settings',tr('advancedShortcut'),null,openAdvancedSettings),collapseButton,action('library',tr('organize'),null,openManager));
     const siteButton=action('off','',null,async()=>{
       const {enabled}=bridge.siteHighlighting();
       try{await bridge.setSiteHighlighting(!enabled);announce(tr(enabled?'siteDisabled':'siteEnabled'));}catch(error){fail(error);}
@@ -365,7 +378,7 @@
   const geometry = index => ({x:index%2 ? Math.max(8,innerWidth-300) : 16,y:70+Math.floor(index/2)*65});
   const createCard = card => {
     const source=key; const node=el('section',`card ${card.type==='quote'?'quote-card':card.type==='context'?'context-card':'note'}${card.collapsed?' collapsed':''}`);node.dataset.cardId=card.id;node.style.zIndex=++z;
-    const header=el('header','head');const label=card.type==='context'?contextLabel:card.type==='note'?tr('freeNote'):(highlights.find(item=>item.id===card.highlightId)?.text || card.text || tr('excerpt')); node.setAttribute('aria-label',label);
+    const header=el('header','head');const label=card.type==='context'?contextLabel():card.type==='note'?tr('freeNote'):(highlights.find(item=>item.id===card.highlightId)?.text || card.text || tr('excerpt')); node.setAttribute('aria-label',label);
     const handle=el('span','handle',label);handle.title=label;header.append(icon('grip'),handle);header.setAttribute('tabindex','0');header.setAttribute('aria-label',tr('moveHint'));
     const collapse=button(card.collapsed?'+':'−',tr(card.collapsed?'expandExcerpt':'collapseExcerpt'),()=>{
       const collapsed=!node.classList.contains('layout-collapsed')&&!currentCard(source,card).collapsed;

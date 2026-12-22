@@ -357,7 +357,7 @@ const makePageHighlight = (item) => {
   });
   const remove = document.createElement("button");
   remove.type = "button";
-  remove.className = "text-button";
+  remove.className = "text-button is-danger";
   remove.textContent = t("sidebar.deleteItem");
   remove.addEventListener("click", async () => {
     if (!window.confirm(t("sidebar.confirmDeleteHighlight"))) return;

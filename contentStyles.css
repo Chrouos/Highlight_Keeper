@@ -3006,7 +3006,7 @@
   background: color-mix(in srgb, var(--annotation-color, #e8edf8) 16%, light-dark(#fff, #252932));
   color: light-dark(#2b3242, #e4e9f3);
   border: 1px dashed light-dark(#8b95a9, #75829e);
-  border-left: 3px solid var(--annotation-color, #e8edf8);
+  border-left: 3px solid light-dark(oklch(from var(--annotation-color,#e8edf8) calc(l - .12) calc(c * 1.8) h),var(--annotation-color,#e8edf8));
   border-radius: 8px;
   box-shadow: 0 4px 14px #28374d1f, 0 1px 3px #28374d14;
   font-size: 14px;
@@ -3019,7 +3019,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.5;
   color: light-dark(#656e80, #a9b3c7);
 }

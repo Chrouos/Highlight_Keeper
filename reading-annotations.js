@@ -17,7 +17,7 @@
     :host{all:initial;position:fixed!important;inset:0!important;pointer-events:none!important;z-index:2147483644!important;color-scheme:light dark}
     *{box-sizing:border-box}
     .margin{--paper:light-dark(#fafbfe,#252932);--ink:light-dark(#2b3242,#e4e9f3);--sub:light-dark(#656e80,#a9b3c7);--line:light-dark(#b5bfd4,#65728d);--blue:light-dark(#425fba,#acbfff);font:13px/1.8 -apple-system,BlinkMacSystemFont,'Segoe UI','PingFang TC',sans-serif;color:var(--ink)}
-    .thought{--tint:color-mix(in srgb,var(--annotation-color,#e8edf8) 16%,light-dark(#fff,#252932));position:fixed;pointer-events:auto;transition:opacity 160ms ease,transform 160ms ease;overflow:auto;overscroll-behavior:contain;background-color:var(--tint);box-shadow:0 4px 14px #28374d1f,0 1px 3px #28374d14;border:1px solid light-dark(#d9deea,#454d5e);border-left:3px solid var(--annotation-color,#e8edf8);border-radius:8px;padding:9px 11px 10px;cursor:grab;touch-action:pan-y}
+    .thought{--bar:light-dark(oklch(from var(--annotation-color,#e8edf8) calc(l - .12) calc(c * 1.8) h),var(--annotation-color,#e8edf8));--tint:color-mix(in srgb,var(--annotation-color,#e8edf8) 16%,light-dark(#fff,#252932));position:fixed;pointer-events:auto;transition:opacity 160ms ease,transform 160ms ease;overflow:auto;overscroll-behavior:contain;background-color:var(--tint);box-shadow:0 4px 14px #28374d1f,0 1px 3px #28374d14;border:1px solid light-dark(#d9deea,#454d5e);border-left:3px solid var(--bar);border-radius:8px;padding:9px 11px 10px;cursor:grab;touch-action:pan-y}
     .thought.dragging{cursor:grabbing;user-select:none}
     .thought.emphasized{transform:scale(1.025);transform-origin:var(--note-origin,right top);z-index:1}
     .thought.entering,.thought.leaving{opacity:0}
@@ -25,7 +25,7 @@
     .pin,.collapse{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border:0;border-radius:4px;background:transparent;color:var(--sub);cursor:pointer;padding:4px}
     .collapse{font:18px/1 -apple-system,BlinkMacSystemFont,sans-serif}
     .pin:hover,.collapse:hover{background:light-dark(#edf1fb,#303b50)}.pin:focus-visible,.collapse:focus-visible{outline:2px solid var(--blue);outline-offset:2px}.pin:disabled{opacity:.5;cursor:default}.pin svg{width:16px;height:16px;pointer-events:none}
-    .quote{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:0 44px 5px 0;padding:0;max-height:18px;font:10px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang TC",sans-serif;color:var(--sub)}
+    .quote{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:0 44px 5px 0;padding:0;max-height:18px;font:11px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang TC",sans-serif;color:var(--sub)}
     .text{margin:0;padding:0;white-space:pre-wrap;overflow-wrap:anywhere;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang TC",sans-serif;font-size:var(--reader-font,14px);line-height:1.6;letter-spacing:normal;color:var(--ink)}
     .thought.long{padding:10px 12px}
     .thought.open{z-index:2}
@@ -37,7 +37,7 @@
     .thought.compact:not(:hover):not(:focus-within) .label{opacity:0}
     .thought.compact:hover .quote,.thought.compact:focus-within .quote{margin-right:44px}
     .thought:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
-    .thought.linked{border-color:var(--blue);border-left-color:var(--annotation-color,#e8edf8)}
+    .thought.linked{border-color:var(--blue);border-left-color:var(--bar)}
     .marker{position:fixed;display:flex;align-items:center;justify-content:center;width:24px;height:24px;margin:0;padding:0;pointer-events:auto;border:1px solid light-dark(#0000002e,#ffffff40);border-radius:7px;background:var(--annotation-color,#e8edf8);color:#2b3242;box-shadow:0 1px 4px #28374d26;cursor:pointer}
     .marker svg{width:14px;height:14px;pointer-events:none}
     .marker:hover,.marker.linked,.marker[aria-expanded=true]{border-color:var(--blue)}.marker:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
