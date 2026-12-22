@@ -76,6 +76,11 @@ Object.defineProperty(window,'innerWidth',widthDescriptor);
 window.dispatchEvent(new Event('resize'));await wait(110);
 if(findFirst().getBoundingClientRect().x!==placed.x)throw Error('widening the window did not restore the original dropped position');
 
+[...marginRoot.querySelectorAll('.thought')].find(card=>card.querySelector('.quote').textContent===entries[2].text).querySelector('.collapse').click();await wait(110);
+mode='hover';HkPageAnnotations.refresh();await wait(250);
+if(marginRoot.querySelector('.thought,.marker,.connector'))throw Error('hiding all notes left a dragged or automatic note behind');
+mode='auto';HkPageAnnotations.refresh();await wait(250);
+if(marginRoot.querySelectorAll('.thought').length!==4)throw Error('showing all notes did not restore a note collapsed on its own');
 mode='hover';HkPageAnnotations.refresh();await wait(250);
 const request=new XMLHttpRequest();request.open('GET','../../contentScript.js',false);request.send();
 const script=request.responseText;

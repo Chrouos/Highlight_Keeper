@@ -4,7 +4,7 @@
   const M = globalThis.HkReadingDesk;
   const bridge = globalThis.HkDeskBridge;
   const tr = (key, params) => globalThis.HkI18n?.t(`desk.${key}`, params) || key;
-  let host, shadow, canvas, dock, tray, status, collapseButton, aiPanel, settingsPanel, undoBar;
+  let host, shadow, canvas, dock, tray, status, collapseButton, thoughtsButton, aiPanel, settingsPanel, undoBar;
   let contextButton,context='',contextOpen=true,contextRevision=0;
   const contextId='article-context';
   const contextLabel=globalThis.HkI18n?.t('sidebar.tab.context')||'Context';
@@ -54,6 +54,8 @@
       note:'M14 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V10 M14 3v7h7 M14 3l7 7',
       excerpts:'M8 6h13 M8 12h13 M8 18h13 M3 6h.01 M3 12h.01 M3 18h.01',
       reading:'M12 6v15 M12 6C8 3 4 3 2 4v15c3-1 6-1 10 2 M12 6c4-3 8-3 10-2v15c-3-1-6-1-10 2',
+      eye:'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12 M12 9a3 3 0 1 0 0 6a3 3 0 0 0 0-6',
+      eyeOff:'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12 M12 9a3 3 0 1 0 0 6a3 3 0 0 0 0-6 M4 4l16 16',
       off:'M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18 M5.6 5.6l12.8 12.8',
       library:'M4 4h4v16H4z M11 4h4v16h-4z M18 5l3 14',
       back:'m9 6-6 6 6 6 M3 12h14a4 4 0 0 1 4 4v2',
@@ -165,6 +167,7 @@
     };
     dock.append(action('plus',tr('newNote'),null,()=>addNote()),action('excerpts',tr('materials'),null,()=>toggleTray()));
     contextButton=action('reading',contextLabel,null,()=>{contextOpen=!contextOpen;renderContext();});dock.append(contextButton);
+    thoughtsButton=action('eyeOff','',null,toggleThoughts);updateThoughtsControl();dock.append(thoughtsButton);
     const aiMenu=menu(tr('aiTools'));
     aiMenu.append(action('reading',tr('copyPrompt'),null,copyPrompt),action('back',tr('pasteReply'),null,()=>showAIFlow(false)));
     const moreMenu=menu(tr('moreTools'));
@@ -206,7 +209,23 @@
     preferences={mode:value?.mode==='hover'?'hover':'auto',fontSize:Math.max(12,Math.min(20,Number(value?.fontSize)||14)),width:Math.max(280,Math.min(420,Number(value?.width)||320))};
     shadow.querySelector('.desk').style.setProperty('--reader-font',preferences.fontSize+'px');
     shadow.querySelector('.desk').style.setProperty('--reader-width',preferences.width+'px');
+    updateThoughtsControl();
     if(visible)reflowCards();notifyMargin();
+  };
+  const savePreference=async()=>{try{await chrome.storage.local.set({hkReadingPreferences:preferences});announce(tr('saved'));notifyMargin();}catch(error){fail(error);}};
+  const updateThoughtsControl=()=>{
+    const shown=preferences.mode!=='hover';
+    labelButton(thoughtsButton,shown?'eyeOff':'eye',tr(shown?'hideThoughts':'showThoughts'));
+    thoughtsButton.title=tr(shown?'hideThoughtsHint':'showThoughtsHint');
+    thoughtsButton.setAttribute('aria-label',tr(shown?'hideThoughts':'showThoughts'));
+    const select=settingsPanel?.querySelector('select');if(select)select.value=preferences.mode;
+  };
+  const toggleThoughts=async()=>{
+    // Saving before the stored preferences arrive would reset the font size and width.
+    if(!preferencesLoaded)await loadPreferences();
+    if(!preferencesLoaded)return;
+    applyPreferences({...preferences,mode:preferences.mode==='hover'?'auto':'hover'});
+    await savePreference();
   };
   const loadPreferences = async () => {
     try {
@@ -219,7 +238,6 @@
   const showSettings=()=>{
     tray.hidden=true;aiPanel.hidden=true;settingsPanel.hidden=false;settingsPanel.replaceChildren();
     const heading=el('div','ai-heading');heading.append(el('h2','',tr('settings')),action('close','',tr('close'),()=>{settingsPanel.hidden=true;notifyMargin();}));settingsPanel.append(heading);
-    const savePreference=async()=>{try{await chrome.storage.local.set({hkReadingPreferences:preferences});announce(tr('saved'));notifyMargin();}catch(error){fail(error);}};
     const modeLabel=el('label','',tr('annotationMode')),select=el('select');
     for(const [value,label]of [['auto','modeAuto'],['hover','modeHover']]){const option=el('option','',tr(label));option.value=value;select.append(option);}
     select.value=preferences.mode;select.addEventListener('change',()=>{applyPreferences({...preferences,mode:select.value});savePreference();});modeLabel.append(select);settingsPanel.append(modeLabel);

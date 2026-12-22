@@ -9,7 +9,7 @@
   const notes=new Map(),manualPositions=new Map(),collapsedIds=new Set();
   const dragPositions=new Map(),markers=new Map();
   // The one note opened from a marker while the page has no room for cards.
-  let openId=null,hoveredId=null,crowded=false;
+  let openId=null,hoveredId=null,crowded=false,shownMode;
   const linkedIds=new Set();
   const host=document.createElement('div');host.id='hk-reading-margin';
   const shadow=host.attachShadow({mode:'closed'});
@@ -211,7 +211,10 @@
     root.style.colorScheme=bridge.pageTheme?.()||'light dark';
     const source=bridge.key();if(source!==key){reload();return;}
     const state=snapshot();
-    const settings=preferences();
+    const settings=preferences(),mode=settings.mode==='hover'?'hover':'auto';
+    // Switching the whole page replaces earlier per-note choices, so nothing stays behind.
+    if(shownMode&&shownMode!==mode){if(mode==='hover')manualPositions.clear();else collapsedIds.clear();}
+    shownMode=mode;
     const entries=new Map(items.map(item=>[item.id,item]));
     const placedPreviews=manualPositions.size?bridge.placedPreviews?.(manualPositions)||[]:[];
     for(const item of placedPreviews){
@@ -232,7 +235,7 @@
     });
     const previousLanes=layoutWidth===innerWidth?new Map([...notes].filter(([,record])=>!record.leaving).map(([id,record])=>[id,record.entry.lane])):undefined;
     layoutWidth=innerWidth;
-    const placedItems=HkReadingMargin.overlayLayout(candidates,{openId,wasCrowded:crowded,width:innerWidth,height:innerHeight,pinnedIds:state.pinnedIds,obstacles:state.obstacles,contextRect:state.contextRect,previousLanes,reservedBottom,automatic:settings.mode!=='hover',measure:(item,box)=>measure(item,box,settings.fontSize||14)});
+    const placedItems=HkReadingMargin.overlayLayout(candidates,{openId,wasCrowded:crowded,width:innerWidth,height:innerHeight,pinnedIds:state.pinnedIds,obstacles:state.obstacles,contextRect:state.contextRect,previousLanes,reservedBottom,automatic:mode!=='hover',measure:(item,box)=>measure(item,box,settings.fontSize||14)});
     crowded=placedItems.some(item=>item.crowded);
     if(!placedItems.some(item=>item.id===openId&&(item.side==='open'||item.crowded)))openId=null;
     // Hovering a passage expands its summary in place, without moving the other cards.

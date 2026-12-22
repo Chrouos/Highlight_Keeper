@@ -153,6 +153,10 @@ let siteOn=true;window.HkDeskBridge={siteHighlighting:()=>({domain:'a-rather-lon
  const settingsButton=[...deskRoot.querySelectorAll('.dock button')].find(b=>b.textContent.includes('settings'));settingsButton.click();
  const settings=deskRoot.querySelector('.settings-panel');assert(!settings.hidden,'settings opens directly from desk');
  const select=settings.querySelector('select');select.value='hover';select.dispatchEvent(new Event('change'));await wait(30);assert(all.hkReadingPreferences.mode==='hover','display preference persists');
+ const thoughtsButton=[...deskRoot.querySelectorAll('.dock>button')].find(b=>b.textContent==='showThoughts');
+ assert(!!thoughtsButton,'dock button follows the display preference');const savedSize=all.hkReadingPreferences.fontSize;
+ thoughtsButton.click();await wait(30);assert(all.hkReadingPreferences.mode==='auto'&&select.value==='auto'&&thoughtsButton.textContent==='hideThoughts','dock shows all notes again and keeps settings in step');
+ thoughtsButton.click();await wait(30);assert(all.hkReadingPreferences.mode==='hover'&&all.hkReadingPreferences.fontSize===savedSize&&thoughtsButton.textContent==='showThoughts','dock hides all notes without changing other preferences');
  const range=settings.querySelector('input');range.value=18;range.dispatchEvent(new Event('input'));range.dispatchEvent(new Event('change'));await wait(30);assert(HkReadingDeskUI.preferences().fontSize===18,'font preference updates immediately');assert(all.hkReadingPreferences.fontSize===18,'font preference persists');
  settings.querySelector('.ai-heading button').click();
  const freeNode=[...deskRoot.querySelectorAll('.note')].find(n=>!n.hidden);
