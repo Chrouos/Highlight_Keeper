@@ -103,9 +103,10 @@
       const [box]=noteBoxes(item,width);
       return {...item,...box,y:item.placement.y,height:cardHeight(item,box),opacity:1,side:'overlay'};
     }).filter(item=>item.y+item.height>0&&item.x+item.width>0);
-    if(!automatic||obstacles.some(b=>b.bottom-b.top>64&&b.right>0&&b.left<width&&b.bottom>0&&b.top<height-reservedBottom))return placed;
+    if(!automatic)return placed;
+    const panels=obstacles.filter(b=>b.right>0&&b.left<width&&b.bottom>0&&b.top<height-reservedBottom);
     const visible=eligible.filter(item=>!item.placement&&item.rect&&item.rect.bottom>edge&&item.rect.top<height-edge);
-    const fixedRects=[...placed.map(bounds),...(contextRect?[contextRect]:[])];
+    const fixedRects=[...placed.map(bounds),...panels,...(contextRect?[contextRect]:[])];
     const packLane=(items,blockers,gap=20)=>{
       const down=[...blockers].sort((a,b)=>a.top-b.top);
       const up=[...blockers].sort((a,b)=>b.bottom-a.bottom);
@@ -165,7 +166,12 @@
           if(!best||priority<best.priority||(priority===best.priority&&overlap<best.overlap))best={lane:box.lane,packed,priority,overlap};
           if(!blocked&&(keepsLane||(!previousLane&&!overlap)))break;
         }
-        if(best)lanes[best.lane]=best.packed;else deferred++;
+        if(best)lanes[best.lane]=best.packed;
+        else{
+          deferred++;
+          // A panel took the gutter: keep the note reachable from a marker.
+          if(compact&&panels.length)unplaced.push(item);
+        }
       }
       return {lanes,unplaced,deferred};
     };

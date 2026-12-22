@@ -14,9 +14,16 @@ assert.ok(connector(floating[0]),'floating notes retain a connector to their hig
 assert.equal(overlayLayout([note('a',200)],{width:700,height:800,pinnedIds:['a']}).length,0,'pinned notes are not duplicated');
 assert.equal(overlayLayout([note('a',-100)],{width:700,height:800}).length,0,'offscreen sources have no floating note');
 assert.equal(overlayLayout([{...note('a',200),note:''}],{width:700,height:800}).length,0,'empty notes are ignored');
-assert.equal(overlayLayout([note('a',200)],{width:1200,height:800,obstacles:[{left:800,right:1120,top:180,bottom:420}]}).length,0,'expanded cards pause automatic notes');
+{
+  const hits=(item,panel)=>item.x<panel.right&&item.x+item.width>panel.left&&item.y<panel.bottom&&item.y+item.height>panel.top;
+  const beside={left:800,right:1120,top:180,bottom:420},gutter={left:800,right:1200,top:0,bottom:700};
+  const [moved]=overlayLayout([note('a',200)],{width:1200,height:800,obstacles:[beside]});
+  assert(moved&&!hits(moved,beside),'automatic notes make room for an open card');
+  const [marker]=overlayLayout([note('a',200)],{width:1200,height:800,obstacles:[gutter]});
+  assert(marker?.side==='marker'&&!hits(marker,gutter),'a note without room beside open cards shrinks to a marker');
+}
 assert.equal(overlayLayout([note('a',200)],{width:1200,height:800,obstacles:[{left:800,right:1120,top:-500,bottom:-200}]}).length,1,'offscreen cards do not pause automatic notes');
-assert.equal(overlayLayout([note('a',200)],{width:1200,height:800,obstacles:[{left:800,right:1120,top:180,bottom:220}]}).length,1,'collapsed cards do not pause automatic notes');
+assert.equal(overlayLayout([note('a',200)],{width:1200,height:800,obstacles:[{left:800,right:1120,top:180,bottom:220}]}).length,1,'collapsed cards leave room for automatic notes');
 const narrowView={width:800,height:800};
 const markers=overlayLayout([note('b',210),note('a',200),note('c',600)],narrowView);
 assert.deepEqual(markers.map(item=>[item.id,item.side]),[['a','marker'],['b','marker'],['c','marker']],'without a gutter every note becomes a marker in source order');
@@ -132,7 +139,7 @@ assert.equal(HkReadingMargin.viewportPlacement(lowCard,{...shortViewport,maxScro
 assert.equal(HkReadingMargin.viewportPlacement(lowCard,{...shortViewport,height:850}).y,650,'the original note position returns after expanding the viewport');
 assert.equal(connector(placed),null);
 assert.deepEqual(overlayLayout([moved,rightQuote],{...wide,automatic:false}).map(item=>item.id),['moved'],'hover mode keeps manually placed notes');
-assert.deepEqual(overlayLayout([moved,rightQuote],{...wide,obstacles:[{left:100,right:420,top:590,bottom:780}]}).map(item=>item.id),['moved'],'open desk cards pause automatic layout without removing manually placed notes');
+assert.deepEqual(overlayLayout([moved,rightQuote],{...wide,obstacles:[{left:100,right:420,top:590,bottom:780}]}).map(item=>item.id).sort(),['moved','right'],'open desk cards keep both manually placed and automatic notes');
 assert.equal(overlayLayout([moved],{...wide,contextRect:{left:100,right:420,top:590,bottom:780}}).length,1,'context overlap does not remove placed notes');
 assert.equal(overlayLayout([{...moved,placement:{...moved.placement,y:-100}}],wide).length,0,'a placed card leaves the viewport without clamping to its edge');
 assert.equal(HkReadingMargin.formatNote('AI： 說明\n=>補充'),'AI:\n說明\n=> 補充');
