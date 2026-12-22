@@ -7214,7 +7214,9 @@ const measureReadingColumn = (article, block, blockRect) => {
       if (element !== block && element.contains(block)) continue;
       const outer = element.getBoundingClientRect();
       const isText = element.matches(TEXT_BLOCKS);
-      const bottom = blockRect.bottom + (isText ? 240 : 0);
+      // 圖表裡的標題與圖說跟著圖表走，不當成後續段落。
+      const figure = isText && element.closest("figure,table");
+      const bottom = blockRect.bottom + (isText && (!figure || figure.contains(block)) ? 240 : 0);
       if (!outer.width || !outer.height || outer.bottom <= blockRect.top || outer.top >= bottom) continue;
       let rect = outer;
       if (isText) {
@@ -7227,8 +7229,8 @@ const measureReadingColumn = (article, block, blockRect) => {
       textLeft = Math.min(textLeft, rect.left);
       textRight = Math.max(textRight, rect.right);
     }
-    // 區塊邊緣整齊，註記容易對齊；只有區塊旁放不下時才改用文字邊緣。
-    const pick = (outer, inner) => (outer >= NOTE_SPACE || (inner < NOTE_SPACE && outer >= MARKER_SPACE) ? outer : Math.max(outer, inner));
+    // 區塊邊緣整齊，註記容易對齊；區塊旁放不下，或小標記會離文字太遠時，改用文字邊緣。
+    const pick = (outer, inner) => (outer >= NOTE_SPACE || (inner < NOTE_SPACE && outer >= MARKER_SPACE && inner - outer <= 40) ? outer : Math.max(outer, inner));
     left = pick(left, textLeft);
     right = innerWidth - pick(innerWidth - right, innerWidth - textRight);
     // 存相對位置，捲動時不必重新量測。
@@ -7308,7 +7310,7 @@ const showNoteTooltip = (text, targetEl, interactive = false) => {
   // 外觀與頁邊卡片一致；虛線框表示這是移開就消失的預覽。
   tooltip.style.colorScheme = globalThis.HkDeskBridge?.pageTheme?.() || "light dark";
   tooltip.style.setProperty("--annotation-color", targetEl.dataset.hkColor || targetEl.style.backgroundColor || DEFAULT_COLOR);
-  tooltip.style.fontSize = `${globalThis.HkReadingDeskUI?.preferences?.().fontSize || 14}px`;
+  tooltip.style.fontSize = `${globalThis.HkReadingDeskUI?.preferences?.()?.fontSize || 14}px`;
   const quote = document.createElement("div");
   quote.className = "hk-note-preview-quote";
   quote.textContent = tooltipHighlight.text;

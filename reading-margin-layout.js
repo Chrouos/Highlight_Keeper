@@ -89,7 +89,7 @@
     const eligible=items.filter(item=>item&&typeof item.note==='string'&&item.note.trim()&&!pinned.has(item.id));
     const cardHeight=(item,box)=>Math.min(Math.max(1,Number(measure?measure(item,box):box.compact?52:item.height)||180),bottom-edge);
     // An opened marker reads beside its source, above or below, never on top of it when there is room.
-    // It also stays within reach of the marker, which may be far from a short passage.
+    // It opens from the marker toward the free side, so it covers as little text as possible.
     const openCard=(item,marker)=>{
       const {rect}=item,long=isLongNote(item.note),cardWidth=Math.min(noteWidth(item.note),Math.max(1,width-edge*2));
       const natural=cardHeight(item,{width:cardWidth,long});
@@ -97,7 +97,7 @@
       const under=natural<=below||below>=above,room=under?below:above;
       const height=Math.min(natural,room<96?bottom-edge:room);
       const y=room<96?bottom-height:under?rect.bottom+8:rect.top-8-height;
-      const near=!marker?rect.left:marker.x>rect.left?Math.max(rect.left,marker.x+markerSize-cardWidth):marker.x;
+      const near=!marker?rect.left:marker.x>rect.left?marker.x:marker.x+markerSize-cardWidth;
       const x=Math.max(edge,Math.min(near,width-cardWidth-edge));
       return {...item,x,y,width:cardWidth,height,long,side:'open',opacity:1};
     };
