@@ -1,26 +1,27 @@
 /* ══════════════════════════════════════════════════════
    Highlight Keeper — 筆記總覽
-   Notion-minimal：白底、細灰線、字重分層，藍色只用在焦點
+   中性灰白／深灰，與側邊欄同一組色；藍色只用在操作與焦點
    ════════════════════════════════════════════════════ */
 
 :root {
-  --hk-bg: #ffffff;
-  --hk-sub: #f7f7f5;
-  --hk-hover: #efefed;
-  --hk-line: #ededec;
-  --hk-line-strong: #e0e0dd;
-  --hk-ink: #37352f;
-  --hk-soft: #787774;
-  --hk-faint: #9b9a97;
-  --hk-blue: #2383e2;
-  --hk-blue-lit: #e7f1fb;
-  --hk-red: #eb5757;
-  --hk-red-lit: #fdecec;
-  --hk-green: #2f9e44;
-  --hk-radius: 6px;
-  --hk-font: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI",
+  color-scheme: light dark;
+  --hk-bg: light-dark(#ffffff, #1c1d21);
+  --hk-sub: light-dark(#f6f7f9, #24262b);
+  --hk-hover: light-dark(#eceef3, #30333b);
+  --hk-line: light-dark(#e3e6ec, #363941);
+  --hk-line-strong: light-dark(#d3d8e2, #4a4f5c);
+  --hk-ink: light-dark(#24262b, #eceef3);
+  --hk-soft: light-dark(#616773, #aeb3be);
+  --hk-faint: light-dark(#646a79, #a4abb9);
+  --hk-blue: light-dark(#365fc3, #a5bfff);
+  --hk-blue-lit: light-dark(#eaf0ff, #303c56);
+  --hk-red: light-dark(#a63f3f, #f0a9ab);
+  --hk-red-lit: light-dark(#f9eeee, #3a2a2e);
+  --hk-radius: 7px;
+  --hk-font: -apple-system, BlinkMacSystemFont, "Segoe UI",
     "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
   --hk-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --hk-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 * {
@@ -52,9 +53,7 @@ body {
 .embedded-sync .hk-manager-search-row,
 .embedded-sync .hk-manager-summary { display: none; }
 .embedded-sync .hk-manager-sync { margin: 0; }
-@media (prefers-color-scheme: dark) {
-  .embedded-sync { --hk-bg: #292a28; --hk-sub: #30312f; --hk-hover: #393a37; --hk-line: #41423f; --hk-line-strong: #555652; --hk-ink: #e8e8e6; --hk-soft: #b0b0ab; --hk-faint: #a4a4a0; --hk-blue: #a9c1e8; --hk-blue-lit: #27374d; --hk-red-lit: #432d2a; }
-}
+.embedded-sync { --hk-bg: light-dark(#ffffff, #24262b); }
 
 /* ── Header ─────────────────────────────────────────── */
 .hk-manager-header {
@@ -216,11 +215,11 @@ body {
 .hk-manager-btn-muted {
   background: var(--hk-ink);
   border-color: var(--hk-ink);
-  color: #fff;
+  color: var(--hk-bg);
 }
 
 .hk-manager-btn-muted:hover {
-  background: #4b4844;
+  background: color-mix(in srgb, var(--hk-ink) 86%, var(--hk-bg));
 }
 
 /* 次要動作：無邊框 */
@@ -244,7 +243,7 @@ body {
 
 .hk-manager-btn-danger:hover {
   background: var(--hk-red-lit);
-  border-color: #f7d4d4;
+  border-color: var(--hk-red);
 }
 
 /* ── Top actions ────────────────────────────────────── */
@@ -399,7 +398,7 @@ body {
 
 .hk-manager-filter-chip.is-active {
   background: var(--hk-ink);
-  color: #fff;
+  color: var(--hk-bg);
 }
 
 /* ── 選取列 ─────────────────────────────────────────── */
@@ -495,8 +494,32 @@ body {
   transition: opacity 120ms ease, background 120ms ease, color 120ms ease;
 }
 
-.hk-manager-card:hover .hk-manager-card-delete {
+.hk-manager-card:hover .hk-manager-card-delete,
+.hk-manager-card-delete:focus-visible {
   opacity: 1;
+}
+
+.hk-manager-card-open {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.hk-manager-card-open:focus-visible { outline: none; }
+.hk-manager-card:has(.hk-manager-card-open:focus-visible) {
+  outline: 2px solid var(--hk-blue);
+  outline-offset: -2px;
+  border-radius: var(--hk-radius);
 }
 
 .hk-manager-card-delete:hover {
@@ -560,18 +583,47 @@ body {
 
 /* ── 狀態列 ─────────────────────────────────────────── */
 .hk-manager-status {
-  position: sticky;
-  bottom: 0;
-  padding: 10px 0;
-  font-size: 12.5px;
-  color: var(--hk-soft);
-  background: linear-gradient(to top, var(--hk-bg) 70%, transparent);
-  min-height: 1em;
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  z-index: 1000; /* above dialogs, so feedback for actions inside them stays visible */
+  width: max-content;
+  max-width: min(520px, calc(100vw - 32px));
+  padding: 10px 16px;
+  border-radius: 10px;
+  background: var(--hk-ink);
+  color: var(--hk-bg);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  box-shadow: 0 8px 28px #0003;
+  transform: translateX(-50%);
+  transition: opacity 180ms var(--hk-ease-out), transform 180ms var(--hk-ease-out);
+}
+
+.hk-manager-status:empty {
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, 8px);
 }
 
 .hk-manager-status.is-error {
+  background: var(--hk-red-lit);
   color: var(--hk-red);
+  box-shadow: 0 0 0 1px var(--hk-red), 0 8px 28px #0003;
 }
+
+.embedded-sync .hk-manager-status {
+  position: static;
+  width: auto;
+  max-width: none;
+  padding: 0;
+  background: transparent;
+  color: var(--hk-soft);
+  box-shadow: none;
+  transform: none;
+}
+
+.embedded-sync .hk-manager-status.is-error { color: var(--hk-red); }
 
 /* ══════════════════════════════════════════════════════
    Overlay：詳情 / 確認 / 標籤整理
@@ -643,11 +695,11 @@ body {
 .hk-manager-confirm-ok {
   background: var(--hk-ink);
   border-color: var(--hk-ink);
-  color: #fff;
+  color: var(--hk-bg);
 }
 
 .hk-manager-confirm-ok:hover {
-  background: #4b4844;
+  background: color-mix(in srgb, var(--hk-ink) 86%, var(--hk-bg));
 }
 
 /* ── 詳情：header ───────────────────────────────────── */
@@ -751,9 +803,15 @@ body {
 
 .hk-manager-detail-tags {
   display: flex;
-  flex-direction: column;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
 }
+
+.hk-manager-detail-tags > span { font-size: 12px; color: var(--hk-soft); }
+.hk-manager-detail-tags > .hk-manager-tags-chips { flex: 1 1 60%; margin: 0; }
+.hk-manager-detail-tags > .hk-manager-input { flex: 1 1 200px; width: auto; }
+.hk-manager-detail-tags .hk-manager-detail-empty { padding: 0; }
 
 .hk-manager-detail-tags-chips,
 .hk-manager-detail-tags-suggest {
@@ -796,6 +854,8 @@ body {
   display: flex;
   align-items: flex-start;
   gap: 8px;
+  padding-left: 11px;
+  border-left: 3px solid light-dark(oklch(from var(--item-color, #d3d8e2) calc(l - 0.12) calc(c * 1.8) h), var(--item-color, #4a4f5c));
 }
 
 .hk-manager-detail-text {
@@ -822,7 +882,9 @@ body {
 }
 
 .hk-manager-detail-item:hover .hk-manager-detail-item-jump,
-.hk-manager-detail-item:hover .hk-manager-detail-item-delete {
+.hk-manager-detail-item:hover .hk-manager-detail-item-delete,
+.hk-manager-detail-item-jump:focus-visible,
+.hk-manager-detail-item-delete:focus-visible {
   opacity: 1;
 }
 
@@ -974,10 +1036,10 @@ body {
 
   .hk-manager-card-delete {
     position: static;
+    order: 1;
     opacity: 1;
-    align-self: flex-start;
+    align-self: flex-end;
     margin-top: 4px;
-    padding-left: 0;
   }
 }
 
@@ -1071,7 +1133,7 @@ body {
 .hk-manager-controls { align-items: center; }
 .hk-manager-tag-filter { flex-basis: auto; width: auto; position: relative; align-items: center; }
 .hk-tag-picker { position: relative; }
-.hk-tag-picker > summary { cursor: pointer; padding: 7px 12px; background: var(--hk-sub); border: 1px solid var(--hk-line-strong); border-radius: 6px; }
+.hk-tag-picker > summary { cursor: pointer; font-size: 12.5px; padding: 5px 10px; background: var(--hk-sub); border: 1px solid var(--hk-line-strong); border-radius: 6px; }
 .hk-tag-picker[open] { z-index: 3; }
 .hk-tag-picker > input { display: block; width: 280px; margin-top: 8px; }
 .hk-tag-options { position: absolute; width: 280px; max-height: 280px; overflow: auto; background: var(--hk-bg); border: 1px solid var(--hk-line-strong); padding: 8px; box-shadow: 0 8px 22px #0002; display: grid; gap: 4px; }
@@ -1125,9 +1187,36 @@ body {
 .embedded-sync .hk-manager-sync-status:empty,
 .embedded-sync .hk-manager-autosync-status:empty { display: none; min-height: 0; margin: 0; }
 
-@media(prefers-color-scheme:dark) {
- .embedded-sync { --hk-bg:#24262b;--hk-sub:#24262b;--hk-hover:#292c33;--hk-line:#363941;--hk-line-strong:#526585;--hk-ink:#eceef3;--hk-soft:#aeb3be;--hk-faint:#aeb3be;--hk-blue:#a5bfff;--hk-blue-lit:#303c56;--hk-red-lit:#34272b; }
+.embedded-sync .hk-manager-btn-muted { background: var(--hk-blue); border-color: var(--hk-blue); }
+
+.hk-manager-backup > summary:focus-visible,
+.hk-tag-picker > summary:focus-visible,
+.hk-manager button:focus-visible,
+.hk-manager-detail button:focus-visible,
+.hk-manager-confirm button:focus-visible {
+  outline: 2px solid var(--hk-blue);
+  outline-offset: 2px;
+}
+.hk-manager-detail-dialog:focus { outline: none; }
+
+@media (hover: none) {
+  .hk-manager-card-delete,
+  .hk-manager-detail-item-jump,
+  .hk-manager-detail-item-delete { opacity: 1; }
 }
 
-.embedded-sync .hk-manager-btn-muted { background:var(--hk-blue);border-color:var(--hk-blue);color:#1d2a48; }
-@media(prefers-color-scheme:light){.embedded-sync .hk-manager-btn-muted { color:#fff; }}
+@media (prefers-reduced-motion: no-preference) {
+  .hk-manager-btn { transition: background 120ms ease, border-color 120ms ease, color 120ms ease, transform 120ms var(--hk-ease-out); }
+  .hk-manager-btn:active:not(:disabled) { transform: scale(0.97); }
+  .hk-manager-detail-dialog,
+  .hk-manager-confirm-dialog { transition: opacity 200ms var(--hk-ease-out), transform 200ms var(--hk-ease-out); }
+  @starting-style {
+    .hk-manager-detail-dialog,
+    .hk-manager-confirm-dialog { opacity: 0; transform: scale(0.97); }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hk-manager-status { transition: opacity 180ms ease; }
+  .hk-manager-status:empty { transform: translateX(-50%); }
+}
+@media (prefers-contrast: more) { :root { --hk-line: currentColor; --hk-line-strong: currentColor; } }

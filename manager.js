@@ -66,8 +66,12 @@ const githubStatusEl = document.getElementById("githubSyncStatus");
 const detailOverlayId = "hk-manager-detail";
 const confirmOverlayId = "hk-manager-confirm";
 
-const setStatus = (message, isError = false) => {
+let statusTimer = 0;
+// keep：進行中的提示，留到結果出來才換掉。
+const setStatus = (message, isError = false, { keep = false } = {}) => {
   if (!statusEl) return;
+  clearTimeout(statusTimer);
+  if (message && !keep) statusTimer = setTimeout(() => { statusEl.textContent = ""; }, isError ? 12000 : 6000);
   statusEl.textContent = message || "";
   statusEl.classList.toggle("is-error", Boolean(isError));
 };
@@ -546,7 +550,7 @@ const bulkDeleteSelected = async () => {
   const urls = [...state.selected];
   if (!urls.length) return;
   const ok = await openConfirmDialog({
-    title: t("manager.bulkDeleteTitle"),
+    title: t("manager.bulkDeleteTitle"), danger: true,
     message: t("manager.bulkDeleteConfirm", { count: urls.length }),
     confirmLabel: t("manager.deleteSelected"),
     cancelLabel: t("manager.btnCancel"),
@@ -751,7 +755,7 @@ const renderPageList = () => {
     deletePageBtn.addEventListener("click", async (event) => {
       event.stopPropagation();
       const ok = await openConfirmDialog({
-        title: t("manager.confirmDeletePageTitle"),
+        title: t("manager.confirmDeletePageTitle"), danger: true,
         message: t("manager.confirmDeletePage", { title: page.title }),
         confirmLabel: t("manager.deletePage"),
         cancelLabel: t("manager.btnCancel"),
@@ -770,7 +774,12 @@ const renderPageList = () => {
     card.appendChild(deletePageBtn);
 
     const title = document.createElement("h3");
-    title.textContent = page.title;
+    // 點擊會冒泡到整張卡片；用按鈕是為了讓鍵盤也能開啟。
+    const openBtn = document.createElement("button");
+    openBtn.type = "button";
+    openBtn.className = "hk-manager-card-open";
+    openBtn.textContent = page.title;
+    title.appendChild(openBtn);
     card.appendChild(title);
     const urlLink = document.createElement("a");
     urlLink.href = page.url;
@@ -801,7 +810,7 @@ const renderPageList = () => {
     const meta = document.createElement("div");
     meta.className = "hk-manager-meta";
     const updatedText = page.updatedAt
-      ? new Intl.DateTimeFormat(undefined, {
+      ? new Intl.DateTimeFormat(window.HkI18n.getLang() === "zh" ? "zh-TW" : "en", {
           dateStyle: "medium",
           timeStyle: "short",
         }).format(new Date(page.updatedAt))
@@ -1225,7 +1234,7 @@ const sharePageLink = async (page) => {
       setStatus(t("manager.errLinkTooLong"), true);
       return;
     }
-    setStatus(t("manager.statusLinkUploading"));
+    setStatus(t("manager.statusLinkUploading"), false, { keep: true });
     const rawLink = await window.HkShareLink.commitPageToGithub(settings, pageEntry);
     await navigator.clipboard.writeText(rawLink);
     setStatus(t("manager.statusLinkCopiedGithub"));
@@ -1243,6 +1252,26 @@ const downloadSinglePage = (page) => {
   downloadJson(buildExportPayloadForPages([page]), `${name}.json`);
   setStatus(t("manager.statusNotesDownloaded"));
 };
+
+// 詳情與標籤整理共用：開啟時焦點進視窗、背景不可操作，關閉後回到原本的位置。
+let openDialog = null;
+const showDialog = (overlay, close) => {
+  openDialog = { overlay, close, returnTo: document.activeElement };
+  document.querySelector(".hk-manager")?.setAttribute("inert", "");
+  overlay.classList.remove("is-hidden");
+  overlay.querySelector('[role="dialog"]').focus();
+};
+const hideDialog = (overlay) => {
+  overlay.classList.add("is-hidden");
+  if (openDialog?.overlay !== overlay) return;
+  const { returnTo } = openDialog;
+  openDialog = null;
+  document.querySelector(".hk-manager")?.removeAttribute("inert");
+  if (returnTo?.isConnected) returnTo.focus();
+};
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !event.isComposing) openDialog?.close();
+});
 
 const ensureConfirmOverlay = () => {
   let overlay = document.getElementById(confirmOverlayId);
@@ -1313,6 +1342,7 @@ const openConfirmDialog = ({
   confirmLabel,
   cancelLabel,
   thirdLabel,
+  danger = false,
 }) =>
   new Promise((resolve) => {
     const overlay = ensureConfirmOverlay();
@@ -1338,6 +1368,9 @@ const openConfirmDialog = ({
       if (triState) thirdBtn.textContent = thirdLabel;
     }
 
+    confirmBtn.classList.toggle("hk-manager-btn-danger", danger);
+    const returnTo = document.activeElement;
+
     let resolved = false;
     const cleanup = (result) => {
       if (resolved) return;
@@ -1348,12 +1381,15 @@ const openConfirmDialog = ({
       cancelBtn.onclick = null;
       if (thirdBtn) thirdBtn.onclick = null;
       backdrop.onclick = null;
+      if (returnTo?.isConnected) returnTo.focus();
       resolve(result);
     };
 
     const cancelValue = triState ? "cancel" : false;
     const onKeydown = (event) => {
-      if (event.key === "Escape") cleanup(cancelValue);
+      if (event.key !== "Escape") return;
+      event.stopPropagation(); // 只關確認視窗，不連帶關掉底下的詳情
+      cleanup(cancelValue);
     };
 
     confirmBtn.onclick = () => cleanup(triState ? "confirm" : true);
@@ -1363,7 +1399,7 @@ const openConfirmDialog = ({
     overlay.addEventListener("keydown", onKeydown);
 
     overlay.classList.remove("is-hidden");
-    confirmBtn.focus();
+    (danger ? cancelBtn : confirmBtn).focus();
   });
 
 const ensureDetailOverlay = () => {
@@ -1380,6 +1416,10 @@ const ensureDetailOverlay = () => {
 
   const dialog = document.createElement("div");
   dialog.className = "hk-manager-detail-dialog";
+  dialog.tabIndex = -1;
+  dialog.setAttribute("role", "dialog");
+  dialog.setAttribute("aria-modal", "true");
+  dialog.setAttribute("aria-labelledby", "hk-manager-detail-title");
 
   const header = document.createElement("header");
   header.className = "hk-manager-detail-header";
@@ -1539,7 +1579,7 @@ const ensureDetailOverlay = () => {
 const closePageDetail = () => {
   const overlay = document.getElementById(detailOverlayId);
   if (!overlay) return;
-  overlay.classList.add("is-hidden");
+  hideDialog(overlay);
   detailCurrentPageUrl = "";
 };
 
@@ -1572,7 +1612,7 @@ const renderPageDetail = (page) => {
   metaEl.textContent = t("manager.pageMetaDetail", {
     total: page.total,
     updated: page.updatedAt
-      ? new Intl.DateTimeFormat(undefined, {
+      ? new Intl.DateTimeFormat(window.HkI18n.getLang() === "zh" ? "zh-TW" : "en", {
           dateStyle: "medium",
           timeStyle: "short",
         }).format(new Date(page.updatedAt))
@@ -1592,6 +1632,7 @@ const renderPageDetail = (page) => {
 
       const itemHead = document.createElement("div");
       itemHead.className = "hk-manager-detail-item-head";
+      if (entry.color) itemHead.style.setProperty("--item-color", entry.color);
       const text = document.createElement("p");
       text.className = "hk-manager-detail-text";
       text.textContent = entry.text || t("manager.emptyContent");
@@ -1612,7 +1653,7 @@ const renderPageDetail = (page) => {
       delEntryBtn.title = t("manager.deleteEntryTitle");
       delEntryBtn.addEventListener("click", async () => {
         const ok = await openConfirmDialog({
-          title: t("manager.confirmDeleteEntryTitle"),
+          title: t("manager.confirmDeleteEntryTitle"), danger: true,
           message: t("manager.confirmDeleteEntry"),
           confirmLabel: t("manager.deletePage"),
           cancelLabel: t("manager.btnCancel"),
@@ -1755,8 +1796,7 @@ const renderPageDetail = (page) => {
 
 const openPageDetail = (page) => {
   renderPageDetail(page);
-  const overlay = ensureDetailOverlay();
-  overlay.classList.remove("is-hidden");
+  showDialog(ensureDetailOverlay(), closePageDetail);
 };
 
 const normalizeTagsInput = (input) => {
@@ -1805,10 +1845,14 @@ const ensureTagManagerOverlay = () => {
 
   const backdrop = document.createElement("div");
   backdrop.className = "hk-manager-detail-backdrop";
-  backdrop.addEventListener("click", () => overlay.classList.add("is-hidden"));
+  backdrop.addEventListener("click", () => hideDialog(overlay));
 
   const dialog = document.createElement("div");
   dialog.className = "hk-manager-detail-dialog hk-manager-tagmgr-dialog";
+  dialog.tabIndex = -1;
+  dialog.setAttribute("role", "dialog");
+  dialog.setAttribute("aria-modal", "true");
+  dialog.setAttribute("aria-label", t("manager.tagManager"));
 
   const header = document.createElement("header");
   header.className = "hk-manager-detail-header";
@@ -1824,7 +1868,7 @@ const ensureTagManagerOverlay = () => {
   closeBtn.type = "button";
   closeBtn.className = "hk-manager-detail-close";
   closeBtn.textContent = "×";
-  closeBtn.addEventListener("click", () => overlay.classList.add("is-hidden"));
+  closeBtn.addEventListener("click", () => hideDialog(overlay));
   header.appendChild(headingWrap);
   header.appendChild(closeBtn);
 
@@ -2032,7 +2076,7 @@ const renderTagManagerRows = () => {
     deleteBtn.textContent = t("manager.tagMgrDelete");
     deleteBtn.addEventListener("click", async () => {
       const ok = await openConfirmDialog({
-        title: t("manager.tagManager"),
+        title: t("manager.tagManager"), danger: true,
         message: t("manager.tagMgrConfirmDelete", { tag: name, count }),
         confirmLabel: t("manager.tagMgrDelete"),
         cancelLabel: t("manager.btnCancel"),
@@ -2070,7 +2114,7 @@ const openTagManager = async () => {
   await fetchAllPages();
   const overlay = ensureTagManagerOverlay();
   renderTagManagerRows();
-  overlay.classList.remove("is-hidden");
+  showDialog(overlay, () => hideDialog(overlay));
 };
 
 const savePageTagsInStorage = async (url, tags) => {
@@ -2802,7 +2846,7 @@ const browseGithubCategories = async () => {
 
 const importMultipleFiles = async (files) => {
   if (!files?.length) return;
-  setStatus(t("manager.statusParsing"));
+  setStatus(t("manager.statusParsing"), false, { keep: true });
   const texts = await Promise.all(Array.from(files).map((file) => file.text()));
 
   // 兩種格式並存：bulk（{pages:[...]}，含摘要/心智圖/標籤）與舊的單筆標註陣列。

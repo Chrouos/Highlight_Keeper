@@ -1,0 +1,49 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Library dialogs</title></head><body><pre id="results">RUNNING</pre>
+<script>
+// Runs the real library page in a frame with a stubbed extension API.
+const stub=`<script>
+const page='https://example.com/a',other='https://example.com/b';
+const db={hkLang:'en',__hk_page_meta__:{[page]:{title:'First page',tags:['design']},[other]:{title:'Second page',tags:['reading']}},
+ [page]:[{id:'1',text:'A passage',note:'A thought',color:'#fff5b8',url:page,createdAt:2}],[other]:[{id:'2',text:'Another',note:'',color:'#dfeefc',url:other,createdAt:1}]};
+const event={addListener(){}};
+window.chrome={storage:{local:{get:async k=>k==null?structuredClone(db):Object.fromEntries([].concat(k).filter(x=>x in db).map(x=>[x,structuredClone(db[x])])),set:async o=>{Object.assign(db,o)},remove:async()=>{}},onChanged:event},runtime:{onMessage:event,sendMessage:async()=>({success:true})},tabs:{create:async()=>{}}};
+window.copied=[];Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{copied.push(text)}}});
+<\/script>`;
+const output=document.getElementById('results');let checks=0;
+const assert=(ok,message)=>{if(!ok)throw Error(message);checks++;};
+const until=async(test,message)=>{for(let i=0;i<60;i++){if(test())return checks++;await new Promise(r=>setTimeout(r,25));}throw Error(message);};
+(async()=>{
+ const url=new URL('../../manager.html',location.href);
+ const html=(await(await fetch(url)).text()).replace(/<head>/i,'<head><base href="'+new URL('.',url).href+'">'+stub);
+ const frame=document.createElement('iframe');frame.style.cssText='width:900px;height:700px;border:0';frame.srcdoc=html;document.body.append(frame);
+ await until(()=>frame.contentDocument?.querySelectorAll('.hk-manager-card').length===2,'library lists saved pages');
+ const win=frame.contentWindow,doc=frame.contentDocument,$=selector=>doc.querySelector(selector);
+ const escape=()=>doc.activeElement.dispatchEvent(new win.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+ const shown=node=>Boolean(node&&node.getClientRects().length);
+ win.focus();
+ const opener=$('.hk-manager-card h3 button');
+ assert(opener?.textContent==='First page','each page title is a keyboard-reachable control');
+ opener.focus();opener.click();
+ const detail=$('[aria-labelledby="hk-manager-detail-title"]');
+ assert(shown(detail)&&detail.contains(doc.activeElement),'details open and take focus');
+ assert($('.hk-manager').matches('[inert]'),'the page behind details cannot be reached');
+ detail.querySelector('.hk-manager-detail-note').click();
+ const status=$('#managerStatus');
+ await until(()=>status.textContent,'copying a thought gives feedback');
+ const box=status.getBoundingClientRect();
+ assert(win.copied[0]==='A thought'&&box.width>0&&Number(win.getComputedStyle(status).zIndex)>Number(win.getComputedStyle(detail.parentElement).zIndex),'feedback shows above open details');
+ const remove=detail.querySelector('.hk-manager-detail-item-delete');remove.focus();remove.click();
+ const confirm=$('.hk-manager-confirm-dialog');
+ assert(shown(confirm)&&doc.activeElement.id==='hk-manager-confirm-cancel','deleting asks first and rests on Cancel');
+ escape();
+ assert(!shown(confirm)&&shown(detail),'Escape closes only the confirmation');
+ await until(()=>doc.activeElement===remove,'focus returns to the delete button');
+ escape();
+ assert(!shown(detail)&&!$('.hk-manager').matches('[inert]')&&doc.activeElement===opener,'Escape closes details and returns to the page title');
+ const tags=$('#tagManagerBtn');tags.focus();tags.click();
+ await until(()=>shown($('.hk-manager-tagmgr-dialog')),'tag organizer opens');
+ escape();
+ assert(!shown($('.hk-manager-tagmgr-dialog'))&&doc.activeElement===tags,'Escape closes the tag organizer');
+ output.textContent='PASS '+checks+' library dialog checks';
+})().catch(error=>output.textContent='FAIL '+error.message);
+</script></body></html>
