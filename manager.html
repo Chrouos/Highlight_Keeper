@@ -184,8 +184,9 @@
         </div>
         <div id="pageList" class="hk-manager-list"></div>
       </section>
-      <section id="managerStatus" class="hk-manager-status" role="status" aria-live="polite"></section>
     </main>
+    <!-- 放在 main 外：視窗開啟時 main 不可操作，提示仍要能被讀出。 -->
+    <section id="managerStatus" class="hk-manager-status" role="status" aria-live="polite"></section>
     <script src="parsers.js"></script>
     <script src="shared.js"></script>
     <script src="share-link.js"></script>

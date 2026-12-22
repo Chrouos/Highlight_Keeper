@@ -88,11 +88,11 @@
   const paletteList = $("sidebarPalette");
   const syncFrame = document.querySelector(".sync-frame");
   const resizeSyncFrame = () => {
-    const content = syncFrame?.contentDocument?.querySelector(".hk-manager");
+    const content = syncFrame?.contentDocument?.querySelector("body");
     if (content?.offsetHeight) syncFrame.style.height = `${Math.ceil(content.getBoundingClientRect().height) + 8}px`;
   };
   syncFrame?.addEventListener("load", () => {
-    const content = syncFrame.contentDocument?.querySelector(".hk-manager");
+    const content = syncFrame.contentDocument?.querySelector("body");
     if (content && root.ResizeObserver) new ResizeObserver(resizeSyncFrame).observe(content);
     resizeSyncFrame();
   });

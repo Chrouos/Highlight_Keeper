@@ -54,7 +54,7 @@
     /* Margin notes avoid the measured panel, so panels fade without moving. */
     .tray{transition:opacity 150ms ease}@starting-style{.tray{opacity:0}}
     @media(max-width:760px){.dock>button>span{display:none}.dock>button{min-width:34px;min-height:34px;justify-content:center}}
-    @media(max-width:500px){.dock-menu:last-of-type .dock-menu-actions{left:auto;right:0;transform-origin:right bottom}.dock{bottom:8px;width:calc(100vw - 16px)}.dock button{padding:7px}.dock .brand{display:none}.save{max-width:110px}.tray{bottom:110px}}
+    @media(max-width:500px){.dock-menu-actions{left:auto;right:0;transform-origin:right bottom}.dock{bottom:8px;width:calc(100vw - 16px)}.dock button{padding:7px}.dock .brand{display:none}.save{max-width:110px}.tray{bottom:110px}}
   `;
   const el = (tag, className, text) => { const node = document.createElement(tag); if (className) node.className = className; if (text !== undefined) node.textContent = text; return node; };
   const button = (text, label, callback) => {const b=el('button','',text);b.type='button';if(label)b.setAttribute('aria-label',label);b.title=label||text;b.addEventListener('click',callback);return b;};

@@ -586,7 +586,7 @@ body {
   position: fixed;
   left: 50%;
   bottom: 24px;
-  z-index: 1000; /* above dialogs, so feedback for actions inside them stays visible */
+  z-index: 1001; /* above dialogs, so feedback for actions inside them stays visible */
   width: max-content;
   max-width: min(520px, calc(100vw - 32px));
   padding: 10px 16px;
@@ -624,6 +624,7 @@ body {
 }
 
 .embedded-sync .hk-manager-status.is-error { color: var(--hk-red); }
+.embedded-sync .hk-manager-status:not(:empty) { margin-top: 12px; }
 
 /* ══════════════════════════════════════════════════════
    Overlay：詳情 / 確認 / 標籤整理
@@ -638,6 +639,9 @@ body {
   justify-content: center;
   padding: 32px 20px;
 }
+
+/* A confirmation can be asked from inside details, whichever was created first. */
+.hk-manager-confirm { z-index: 1000; }
 
 .hk-manager-detail.is-hidden,
 .hk-manager-confirm.is-hidden {

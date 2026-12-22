@@ -1370,13 +1370,15 @@ const openConfirmDialog = ({
 
     confirmBtn.classList.toggle("hk-manager-btn-danger", danger);
     const returnTo = document.activeElement;
+    const behind = [document.querySelector(".hk-manager"), openDialog?.overlay].filter((node) => node && !node.inert);
 
     let resolved = false;
     const cleanup = (result) => {
       if (resolved) return;
       resolved = true;
       overlay.classList.add("is-hidden");
-      overlay.removeEventListener("keydown", onKeydown);
+      document.removeEventListener("keydown", onKeydown, true);
+      behind.forEach((node) => { node.inert = false; });
       confirmBtn.onclick = null;
       cancelBtn.onclick = null;
       if (thirdBtn) thirdBtn.onclick = null;
@@ -1387,7 +1389,7 @@ const openConfirmDialog = ({
 
     const cancelValue = triState ? "cancel" : false;
     const onKeydown = (event) => {
-      if (event.key !== "Escape") return;
+      if (event.key !== "Escape" || event.isComposing) return;
       event.stopPropagation(); // 只關確認視窗，不連帶關掉底下的詳情
       cleanup(cancelValue);
     };
@@ -1396,7 +1398,8 @@ const openConfirmDialog = ({
     cancelBtn.onclick = () => cleanup(cancelValue);
     if (thirdBtn) thirdBtn.onclick = () => cleanup("third");
     backdrop.onclick = () => cleanup(cancelValue);
-    overlay.addEventListener("keydown", onKeydown);
+    document.addEventListener("keydown", onKeydown, true);
+    behind.forEach((node) => { node.inert = true; });
 
     overlay.classList.remove("is-hidden");
     (danger ? cancelBtn : confirmBtn).focus();
