@@ -1000,6 +1000,8 @@ body {
 .hk-tag-drop { width: 24px; height: 24px; margin-left: -4px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--hk-soft); font-size: 15px; cursor: pointer; }
 .hk-tag-drop:hover { background: var(--hk-sub); color: var(--hk-ink); }
 .hk-tag-choice:focus-visible, .hk-tag-drop:focus-visible { outline: 2px solid var(--hk-blue); outline-offset: 2px; }
+.hk-tag-badge { font-size: 11px; color: var(--hk-soft); white-space: nowrap; }
+#tagSuggestions #tagSuggestResult { margin: 0 0 8px; font-size: 13px; color: var(--hk-ink); }
 #tagBulkBar { display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: center; gap: 8px; }
 
 .hk-manager-tagmgr-list {

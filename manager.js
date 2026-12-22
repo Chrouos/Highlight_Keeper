@@ -1879,11 +1879,13 @@ const renderTagSuggestions = () => {
   const apply = section.querySelector("#tagSuggestApply");
   apply.textContent = t("manager.tagSuggestApply", { count: merging.length });
   apply.disabled = !merging.length;
-  apply.onclick = async () => {
-    apply.disabled = true;
-    const mapping = new Map(merging.flatMap(({ tags, choice }) => tags
+  const mapping = new Map(merging.flatMap(({ tags, choice }) => tags
       .filter(({ name }) => name !== choice.keep && !choice.excluded.has(name))
       .map(({ name }) => [name, choice.keep])));
+  const total = countTags().size;
+  section.querySelector("#tagSuggestResult").textContent = t("manager.tagSuggestResult", { before: total, after: total - mapping.size });
+  apply.onclick = async () => {
+    apply.disabled = true;
     try { await applyTagMapping(mapping, (count) => t("manager.tagAiDone", { count })); }
     catch (error) { reportTagError(error); renderTagSuggestions(); }
   };
@@ -1893,7 +1895,7 @@ const renderTagSuggestions = () => {
     renderTagSuggestions();
     [...section.querySelectorAll("[data-focus]")].find((node) => node.dataset.focus === focusKey)?.focus();
   };
-  section.querySelector("ul").replaceChildren(...groups.map(({ key, tags, choice }) => {
+  section.querySelector("ul").replaceChildren(...groups.map(({ key, tags, choice, broader }) => {
     const row = document.createElement("li");
     const check = document.createElement("input");
     check.type = "checkbox";
@@ -1927,6 +1929,13 @@ const renderTagSuggestions = () => {
       chips.append(drop);
     });
     row.classList.toggle("is-off", !choice.checked);
+    if (broader) {
+      const badge = document.createElement("span");
+      badge.className = "hk-tag-badge";
+      badge.textContent = t("manager.tagSuggestBroader");
+      badge.title = t("manager.tagSuggestBroaderHint");
+      chips.append(badge);
+    }
     row.append(check, chips);
     return row;
   }));
@@ -2010,7 +2019,7 @@ const ensureTagManagerOverlay = () => {
   assistantDetails.className = "hk-tag-ai";
   const suggestions = document.createElement("section");
   suggestions.id = "tagSuggestions";
-  suggestions.innerHTML = `<h4></h4><p></p><ul></ul><button type="button" id="tagSuggestApply" class="hk-manager-btn hk-manager-btn-muted"></button>`;
+  suggestions.innerHTML = `<h4></h4><p></p><ul></ul><p id="tagSuggestResult"></p><button type="button" id="tagSuggestApply" class="hk-manager-btn hk-manager-btn-muted"></button>`;
   suggestions.querySelector("p").textContent = t("manager.tagSuggestHint");
   body.append(assistantDetails, suggestions);
   const tools = document.createElement("div");

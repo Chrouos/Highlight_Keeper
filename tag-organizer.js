@@ -1,8 +1,20 @@
 (function (root) {
-  const prompt = (tags) => `請協助整理以下文章標籤，找出意思相同或高度重複的標籤。只合併確實同義的標籤，不要合併上下位概念、不同產品或不同技術。優先保留常用且清楚的既有名稱。每個來源和目標都必須來自清單，不要刪除標籤，不要讓目標同時是來源。沒有建議時回傳空陣列。
+  const prompt = (tags) => `請協助整理以下文章標籤。目前標籤太零碎，很多只用過一兩次，難以用來找文章。目標是減少標籤數量，讓保留的標籤都能找到多篇相關文章。
+
+請逐一檢查每個標籤，提出兩種合併：
+- same：意思相同，只是語言、縮寫或寫法不同。
+- broader：只用過 1～2 次的細項，歸到清單中明確包含它的較大主題。例如細部技術歸到所屬領域，產品或型號歸到所屬公司或類別。
+
+規則：
+- from 和 to 都必須逐字來自清單，不要創造新名稱。
+- 每個 from 只能出現一次；已經當作 to 的標籤不能再當 from。
+- to 優先選使用頁數多、名稱清楚的標籤。幾個零星標籤屬於同一主題時，可以選其中最概括的一個當 to。
+- 使用 3 次以上的標籤只做 same 合併，不要歸入更大的主題。
+- 只是偶爾一起出現、沒有從屬關係的不要合併。找不到合適的就保留。
+- 使用者會逐組確認，合理的建議請完整列出，不要只挑最明顯的幾個。
 
 只回傳 JSON，不加說明：
-{"merges":[{"from":"原標籤","to":"保留的標籤"}]}
+{"merges":[{"from":"原標籤","to":"保留的標籤","type":"same"},{"from":"細項標籤","to":"較大的標籤","type":"broader"}]}
 
 標籤與使用頁數：
 ${JSON.stringify(tags, null, 2)}`;
@@ -17,7 +29,7 @@ ${JSON.stringify(tags, null, 2)}`;
       if (!allowed.has(item?.from) || !allowed.has(item?.to) || item.from === item.to || sources.has(item.from)) return false;
       sources.add(item.from);
       return true;
-    }).map(({ from, to }) => ({ from, to }));
+    }).map(({ from, to, type }) => ({ from, to, broader: type === "broader" }));
     return { merges, skipped: data.merges.length - merges.length };
   };
   const normalize = (text) => String(text || "").normalize("NFKC").toLowerCase();
@@ -52,6 +64,8 @@ ${JSON.stringify(tags, null, 2)}`;
       return {
         key: JSON.stringify(sorted.map((tag) => tag.name).sort()),
         tags: sorted,
+        // 歸類會失去原本的細分，介面需要標示出來。
+        broader: known.some((item) => item.broader && group.some((tag) => tag.name === item.from)),
         keep: (sorted.find((tag) => targets.has(tag.name)) || sorted[0]).name,
       };
     });
