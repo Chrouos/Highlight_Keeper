@@ -32,6 +32,8 @@ let siteOn=true;window.HkDeskBridge={siteHighlighting:()=>({domain:'a-rather-lon
  assert(await collapsedAt(innerWidth-40),'context starts as a title bar when it would cover the article');
  contextButton.click();contextButton.click();
  assert(!deskRoot.querySelector('.context-card').classList.contains('collapsed'),'asking for context shows its text');
+ HkReadingDeskUI.navigate();await wait(80);
+ assert(!deskRoot.querySelector('.context-card').classList.contains('collapsed'),'reloading the desk does not fold a context the user opened');
  assert(!await collapsedAt(200),'context opens in full beside a narrow article');
  delete HkDeskBridge.articleRight;contextPanel=deskRoot.querySelector('.context-card');
  const contextHeader=contextPanel.querySelector('header');

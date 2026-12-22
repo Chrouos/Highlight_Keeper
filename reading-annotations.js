@@ -79,7 +79,8 @@
   // Resting on a marker opens its note until the pointer leaves both; a click keeps it open.
   const bindPeek=(node,id)=>{
     node.addEventListener('mouseenter',()=>{
-      if(openId===id)return;
+      // A note opened by a click stays until it is dismissed.
+      if(openId&&openId!==peek?.id||openId===id)return;
       clearTimeout(peekTimer);
       peekTimer=setTimeout(()=>{
         if(!node.isConnected)return;

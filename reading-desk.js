@@ -340,8 +340,10 @@
   };
   // Without room beside the article, start as a title bar instead of covering the text.
   const fitContext = () => {
-    const right=contextCollapsed===null?bridge.articleRight?.():null;
-    if(Number.isFinite(right))contextCollapsed=innerWidth-right<preferences.width+24;
+    // Decide once per opening, so the card never folds while it is being read.
+    if(contextCollapsed!==null)return;
+    const right=bridge.articleRight?.();
+    contextCollapsed=Number.isFinite(right)&&innerWidth-right<preferences.width+24;
   };
   const activeCards = () => {
     const cards=desk.cards.filter(card=>card.type!=='context');
@@ -545,14 +547,13 @@
   };
   const setContext = (notes,source) => {
     context=notes?.[source]?.context||notes?.[source]?.note||'';
-    contextCollapsed=null;
     renderContext();
   };
   const load = async () => {
     clearTimeout(refreshTimer);refreshTimer=undefined;refreshPending=false;
     flush();
     const token=++loadSeq; const version=mutationVersion; const source=bridge.key();
-    if (key !== source) {canvas.replaceChildren();desk=M.normalize();highlights=[];if(tray)tray.hidden=true;if(aiPanel)aiPanel.hidden=true;setContext(null,source);}
+    if (key !== source) {canvas.replaceChildren();desk=M.normalize();highlights=[];if(tray)tray.hidden=true;if(aiPanel)aiPanel.hidden=true;contextCollapsed=null;setContext(null,source);}
     key=source;shadow.querySelector('.desk').style.colorScheme=bridge.pageTheme?.()||'light dark';loadCount++;announce(tr('loading'));
     const revision=contextRevision;
     try{
@@ -560,13 +561,13 @@
       if(token!==loadSeq||source!==bridge.key())return;
       if(version!==mutationVersion)return load();
       desk=M.normalize(stored[M.KEY]?.[source]);highlights=Array.isArray(items)?items:[];
-      if(revision===contextRevision){const note=stored[generatedNotesKey]?.[source];context=note?.context||note?.note||'';contextCollapsed=null;}
+      if(revision===contextRevision){const note=stored[generatedNotesKey]?.[source];context=note?.context||note?.note||'';}
       for(const draft of drafts.values())if(draft.source===source&&draft.action)desk=M.patch(desk,draft.action);
       render();announce(failed.size?tr('saveFailed'):pending?tr('saving'):tr('saved'));
     }catch(error){if(token===loadSeq)fail(error);}
     finally {loadCount--;refreshWhenIdle();}
   };
-  const open = async () => {ensure();contextOpen=true;visible=true;host.hidden=false;await load();};
+  const open = async () => {ensure();contextOpen=true;contextCollapsed=null;visible=true;host.hidden=false;await load();};
   const close = () => {flush();for(const details of dock.querySelectorAll("details"))details.open=false;visible=false;if(host)host.hidden=true;tray.hidden=true;if(aiPanel)aiPanel.hidden=true;if(settingsPanel)settingsPanel.hidden=true;notifyMargin();};
   const locateCard = (id, placement) => {
     const card=desk.cards.find(card=>card.id===id);

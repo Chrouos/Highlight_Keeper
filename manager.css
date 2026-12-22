@@ -985,6 +985,7 @@ body {
 .hk-tag-ai summary { width: fit-content; padding: 4px 0; font-size: 13px; font-weight: 500; cursor: pointer; }
 .hk-tag-ai[open] summary { margin-bottom: 6px; }
 #tagNotice { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 20px; font-size: 13px; background: var(--hk-blue-lit); border-bottom: 1px solid var(--hk-line); }
+#tagNotice:focus { outline: none; }
 #tagNotice.is-empty { padding: 0; border: 0; }
 #tagSuggestions { margin: 0; }
 #tagSuggestions h4 { margin: 0; font-size: 14px; font-weight: 600; }

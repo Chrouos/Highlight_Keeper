@@ -1,6 +1,6 @@
 const assert=require('node:assert/strict');const fs=require('node:fs');const vm=require('node:vm');
 const source=fs.readFileSync(require.resolve('../contentScript.js'),'utf8');const start=source.indexOf('const handleHighlightClick =');const end=source.indexOf('chrome.runtime.onMessage.addListener',start);
-class Element{};const mark={isConnected:true,dataset:{hkNote:'Saved thought'},getAttribute:()=> 'one'};const target=new Element();target.closest=()=>mark;let editors=0,previews=0,located=0;
+class Element{};const mark={isConnected:true,getBoundingClientRect:()=>({left:0,top:0}),dataset:{hkNote:'Saved thought'},getAttribute:()=> 'one'};const target=new Element();target.closest=()=>mark;let editors=0,previews=0,located=0;
 const context={Element,HIGHLIGHT_CLASS:'hk-highlight',HIGHLIGHT_ATTR:'data-highlight-id',findTranslatedHighlightAtPoint:()=>null,hideFloatingButton(){},hideNoteTooltip(){},openHighlightMenu:async()=>{editors++},showNoteTooltip:()=>{previews++},HkReadingDeskUI:{locateExisting:()=>{located++;return true}},t:k=>k,console};
 vm.createContext(context);const click=vm.runInContext(source.slice(start,end)+';handleHighlightClick',context);const event={target,preventDefault(){},stopPropagation(){}};
 const revealed=[];

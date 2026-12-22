@@ -65,7 +65,8 @@
   };
 
   // 一行文字的角色：「例子：」這類小標、「=>」推論，或編號小節（只有脈絡使用）。
-  const NOTE_LABEL = /^((?!\d|https?:)[^：:\s]{1,8}[：:]|[A-Za-z][A-Za-z ]{1,23}:(?=\s))\s*(.+)$/i;
+  // 半形冒號也用在時間、比例、路徑與程式碼，只有接在中文後或後面有空格才算小標。
+  const NOTE_LABEL = /^((?!\d)[^：:\s]{1,8}：|(?!\d)[^：:\s]{0,7}[\u3400-\u9fff]:(?!\d)|(?!\d)[^：:\s]{1,8}:(?=\s)|[A-Za-z][A-Za-z ]{1,23}:(?=\s))(\s*)(.+)$/;
   const parseNoteLine = (line, headings = false) => {
     const text = line.trim();
     if (!text) return { kind: "blank" };
@@ -73,7 +74,7 @@
     const arrow = text.match(/^=>\s*(.+)$/);
     if (arrow) return { kind: "arrow", text: arrow[1] };
     const labeled = text.match(NOTE_LABEL);
-    if (labeled) return { kind: "label", label: labeled[1], text: labeled[2] };
+    if (labeled) return { kind: "label", label: labeled[1], space: labeled[2], text: labeled[3] };
     return { kind: "text", text: line };
   };
 
@@ -94,7 +95,7 @@
       const space = !rows.length ? "0" : heading ? "1em" : gap ? ".7em" : ".25em";
       const row = styledSpan(`display:block;margin:${space} 0 0;text-wrap:pretty${heading ? ";font-weight:600" : part.kind === "arrow" ? ";padding-left:1.4em;text-indent:-1.4em" : ""}`);
       if (ai && !rows.length) row.append(styledSpan("display:inline-block;margin-right:.55em;padding:0 .4em;border-radius:4px;font-size:.75em;font-weight:600;line-height:1.5;background:color-mix(in srgb,currentColor 12%,transparent)", "AI"));
-      if (part.kind === "label") row.append(styledSpan("font-weight:600", part.label), part.label.endsWith("：") ? "" : " ");
+      if (part.kind === "label") row.append(styledSpan("font-weight:600", part.label), part.space);
       if (part.kind === "arrow") row.append(styledSpan("display:inline-block;width:1.4em;text-indent:0;opacity:.65", "→"));
       row.append(part.text);
       rows.push(row);

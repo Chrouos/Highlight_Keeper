@@ -165,6 +165,7 @@ assert.deepEqual(P.splitNoteBlocks("```\na\n```\n```\nb\n```").map((block) => bl
 assert.deepEqual(P.splitNoteBlocks("```\n  a\r\n```").length, 1, "Windows line endings close a diagram");
 const kinds = (text, headings) => text.split("\n").map((line) => P.parseNoteLine(line, headings).kind);
 assert.deepEqual(kinds("說明\n例子：舊系統\nCore takeaway: short\n=> 推論\n"), ["text", "label", "label", "arrow", "blank"], "note lines get a role");
+assert.deepEqual(kinds("上午9:30開會\n比例1:2\nC:\\Users\\a\nstd::vector<int>\n例子:舊系統"), ["text", "text", "text", "text", "label"], "times, ratios, paths and code are not labels");
 assert.deepEqual(kinds("1. 小標\n2. 小標", true), ["heading", "heading"], "context sections have headings");
 assert.deepEqual(kinds("1. 清單\n12:30 開會\nhttps://a.test/x\n這是一句很長的話所以不是小標：內容"), ["text", "text", "text", "text"], "lists, times, links and sentences stay plain");
 for (const plain of ["一般心得", "用 ```inline``` 表示", "```\n還沒收尾"]) assert.deepEqual(P.splitNoteBlocks(plain), [{ code: false, text: plain }], "text without a complete fence is unchanged");

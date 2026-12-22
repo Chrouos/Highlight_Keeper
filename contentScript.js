@@ -7309,6 +7309,7 @@ const showNoteTooltip = (text, targetEl, interactive = false) => {
   const tooltip = ensureNoteTooltip();
   tooltipHighlight = { source: pageKey, id: targetEl.getAttribute(HIGHLIGHT_ATTR), text: getHighlightText(targetEl), note: text };
   const rect = targetEl.getBoundingClientRect();
+  tooltipPassage = { el: targetEl, left: rect.left, top: rect.top };
   const { innerWidth, innerHeight } = window;
   const margin = 12;
   const column = getHighlightColumn(targetEl) || rect;
@@ -7352,6 +7353,14 @@ const showNoteTooltip = (text, targetEl, interactive = false) => {
   tooltip.style.left = `${left}px`;
   tooltip.style.top = `${top}px`;
   tooltip.style.visibility = "visible";
+};
+
+// 預覽所屬的劃線與當時的位置。頁面其他區塊捲動時劃線沒有移動，預覽不必關閉。
+let tooltipPassage = null;
+const tooltipPassageMoved = () => {
+  if (!tooltipPassage?.el.isConnected) return true;
+  const { left, top } = tooltipPassage.el.getBoundingClientRect();
+  return Math.abs(left - tooltipPassage.left) > 1 || Math.abs(top - tooltipPassage.top) > 1;
 };
 
 const hideNoteTooltip = () => {
@@ -7524,6 +7533,8 @@ document.addEventListener("mouseover", (event) => {
   }
   if (tooltipHighlight?.id === id && tooltipHighlight.note === note) return;
   // 停留一下才顯示，滑鼠只是經過時不打斷閱讀。
+  const { left, top } = target.getBoundingClientRect();
+  tooltipPassage = { el: target, left, top };
   tooltipShowTimer = setTimeout(() => { if (target.isConnected) showNoteTooltip(note, target); }, 250);
 });
 
@@ -7579,7 +7590,7 @@ window.addEventListener(
     }
     hideFloatingButton();
     closeHighlightMenu();
-    if (!highlightNoteTooltip?.classList.contains("dragging")) hideNoteTooltip();
+    if (!highlightNoteTooltip?.classList.contains("dragging") && tooltipPassageMoved()) hideNoteTooltip();
   },
   true
 );

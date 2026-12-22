@@ -1834,6 +1834,8 @@ const undoTagChange = async (changes) => {
   if (restored) await chrome.storage.local.set({ [PAGE_META_KEY]: meta });
   await refreshAfterTagChange();
   showTagNotice(t("manager.tagUndone", { count: restored }));
+  // 復原按鈕已移除，焦點留在結果訊息上。
+  tagManagerOverlayEl.querySelector("#tagNotice").focus();
 };
 const reportTagError = (error) => {
   console.debug("更新標籤失敗", error);
@@ -1867,10 +1869,16 @@ const listTagCounts = () => [...countTags()].map(([name, count]) => ({ name, cou
 let suggestedMerges = [];
 // 使用者對每組建議的選擇，重繪後仍保留。
 const groupChoices = new Map();
+// 排除過的配對。合併後組成員會變，不記住的話又會預設勾選。
+const declinedPairs = new Set();
+const tagPair = (a, b) => JSON.stringify([a, b].sort());
 const renderTagSuggestions = () => {
   const section = ensureTagManagerOverlay().querySelector("#tagSuggestions");
   const groups = window.HkTagOrganizer.suggestGroups(listTagCounts(), suggestedMerges).map((group) => {
-    if (!groupChoices.has(group.key)) groupChoices.set(group.key, { keep: group.keep, checked: true, excluded: new Set() });
+    if (!groupChoices.has(group.key)) {
+      const declined = group.tags.some((a) => group.tags.some((b) => declinedPairs.has(tagPair(a.name, b.name))));
+      groupChoices.set(group.key, { keep: group.keep, checked: !declined, excluded: new Set() });
+    }
     return { ...group, choice: groupChoices.get(group.key) };
   });
   section.hidden = !groups.length;
@@ -1886,6 +1894,7 @@ const renderTagSuggestions = () => {
   section.querySelector("#tagSuggestResult").textContent = t("manager.tagSuggestResult", { before: total, after: total - mapping.size });
   apply.onclick = async () => {
     apply.disabled = true;
+    merging.forEach(({ choice }) => choice.excluded.forEach((name) => declinedPairs.add(tagPair(name, choice.keep))));
     try { await applyTagMapping(mapping, (count) => t("manager.tagAiDone", { count })); }
     catch (error) { reportTagError(error); renderTagSuggestions(); }
   };
@@ -2056,6 +2065,7 @@ const ensureTagManagerOverlay = () => {
 
   const notice = document.createElement("div");
   notice.id = "tagNotice";
+  notice.tabIndex = -1;
   notice.className = "is-empty";
   notice.setAttribute("role", "status");
   dialog.append(header, notice, body);

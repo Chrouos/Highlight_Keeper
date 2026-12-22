@@ -34,6 +34,8 @@ window.HkReadingDeskUI={preferences:()=>({mode:'auto'}),annotationState:()=>({pi
     all('.marker')[0].dispatchEvent(new MouseEvent('mouseenter'));at(...spot());await wait(500);
     all('.marker')[0].click();at(2,2);await wait(900);
     check(all('.thought').length===1,'a click keeps the note open');
+    all('.marker')[1].dispatchEvent(new MouseEvent('mouseenter'));await wait(400);all('.marker')[1].dispatchEvent(new MouseEvent('mouseleave'));
+    check(all('.thought')[0].querySelector('.text').textContent.startsWith('Single'),'hovering another marker does not replace an opened note');
     all('.marker')[0].click();await wait(400);
     check(all('.thought').length===0,'a second click closes it');
     all('.marker')[0].click();await wait(250);
