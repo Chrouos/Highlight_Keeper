@@ -89,14 +89,16 @@
     const eligible=items.filter(item=>item&&typeof item.note==='string'&&item.note.trim()&&!pinned.has(item.id));
     const cardHeight=(item,box)=>Math.min(Math.max(1,Number(measure?measure(item,box):box.compact?52:item.height)||180),bottom-edge);
     // An opened marker reads beside its source, above or below, never on top of it when there is room.
-    const openCard=item=>{
+    // It also stays within reach of the marker, which may be far from a short passage.
+    const openCard=(item,marker)=>{
       const {rect}=item,long=isLongNote(item.note),cardWidth=Math.min(noteWidth(item.note),Math.max(1,width-edge*2));
       const natural=cardHeight(item,{width:cardWidth,long});
       const below=bottom-rect.bottom-8,above=rect.top-8-edge;
       const under=natural<=below||below>=above,room=under?below:above;
       const height=Math.min(natural,room<96?bottom-edge:room);
       const y=room<96?bottom-height:under?rect.bottom+8:rect.top-8-height;
-      const x=Math.max(edge,Math.min(rect.left,width-cardWidth-edge));
+      const near=!marker?rect.left:marker.x>rect.left?Math.max(rect.left,marker.x+markerSize-cardWidth):marker.x;
+      const x=Math.max(edge,Math.min(near,width-cardWidth-edge));
       return {...item,x,y,width:cardWidth,height,long,side:'open',opacity:1};
     };
     const placed=eligible.filter(({placement:p})=>p&&p.y+bottom-edge>0&&p.y<height&&p.x<width&&p.x+p.width>0).map(item=>{
@@ -187,7 +189,7 @@
     let markers=[];
     for(const item of unplaced)markers=packLane([...markers,{...item,...markerBox(item,width),side:'marker',opacity:1}],blockers,4)||markers;
     const open=unplaced.find(item=>item.id===openId);
-    return [...chosen,...markers,...(open?[openCard(open)]:[]),...placed];
+    return [...chosen,...markers,...(open?[openCard(open,markers.find(item=>item.id===openId))]:[]),...placed];
   };
   const ink=(color,dark=false)=>{
     if(!/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(color||''))return null;

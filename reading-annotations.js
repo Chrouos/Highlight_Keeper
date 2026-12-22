@@ -9,7 +9,7 @@
   const notes=new Map(),manualPositions=new Map(),collapsedIds=new Set();
   const dragPositions=new Map(),markers=new Map();
   // The one note opened from a marker while the page has no room for cards.
-  let openId=null,hoveredId=null,crowded=false,shownMode;
+  let openId=null,peek=null,peekTimer,hoveredId=null,crowded=false,shownMode;
   const linkedIds=new Set();
   const host=document.createElement('div');host.id='hk-reading-margin';
   const shadow=host.attachShadow({mode:'closed'});
@@ -75,6 +75,26 @@
   const bindHover=(node,id)=>{
     node.addEventListener('mouseenter',()=>{hoveredId=id;updateLinks();});
     node.addEventListener('mouseleave',()=>{if(hoveredId===id){hoveredId=null;updateLinks();}});
+  };
+  // Resting on a marker opens its note until the pointer leaves both; a click keeps it open.
+  const bindPeek=(node,id)=>{
+    node.addEventListener('mouseenter',()=>{
+      if(openId===id)return;
+      clearTimeout(peekTimer);
+      peekTimer=setTimeout(()=>{
+        if(!node.isConnected)return;
+        bridge.hidePreview?.();peek={id,from:node.getBoundingClientRect()};openId=id;queue();
+      },200);
+    });
+    node.addEventListener('mouseleave',()=>{if(peek?.id!==id)clearTimeout(peekTimer);});
+  };
+  const trackPeek=event=>{
+    if(!peek)return;
+    if(openId!==peek.id){peek=null;return;}
+    const within=rect=>rect&&event.clientX>=rect.left-4&&event.clientX<=rect.right+4&&event.clientY>=rect.top-4&&event.clientY<=rect.bottom+4;
+    if(within(peek.from)||within(notes.get(peek.id)?.node.getBoundingClientRect())){clearTimeout(peek.timer);peek.timer=0;return;}
+    const current=peek;
+    current.timer||=setTimeout(()=>{if(peek===current){peek=null;closeOpen();}},500);
   };
   const leave=(id,record)=>{
     if(record.leaving)return;record.leaving=true;record.node.classList.add('leaving');
@@ -183,11 +203,11 @@
         const icon=document.createElementNS('http://www.w3.org/2000/svg','svg');
         for(const [name,value]of Object.entries({viewBox:'0 0 24 24',fill:'none',stroke:'currentColor','stroke-width':'2','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'}))icon.setAttribute(name,value);
         const path=document.createElementNS('http://www.w3.org/2000/svg','path');path.setAttribute('d','M4 5h16v11H11l-5 4v-4H4Z M8 9h8 M8 12h5');icon.append(path);node.append(icon);
-        node.addEventListener('click',event=>{event.stopPropagation();bridge.hidePreview?.();openId=openId===item.id?null:item.id;queue();});
+        node.addEventListener('click',event=>{event.stopPropagation();bridge.hidePreview?.();clearTimeout(peekTimer);openId=openId===item.id&&peek?.id!==item.id?null:item.id;peek=null;queue();});
         for(const type of ['pointerdown','mousedown','mouseup','keyup'])node.addEventListener(type,event=>event.stopPropagation());
-        bindHover(node,item.id);root.append(node);markers.set(item.id,node);
+        bindHover(node,item.id);bindPeek(node,item.id);root.append(node);markers.set(item.id,node);
       }
-      node.title=tr('marginThought');node.setAttribute('aria-label',`${tr('marginThought')}: ${item.text||''}`);
+      node.setAttribute('aria-label',`${tr('marginThought')}: ${item.text||''}`);
       node.setAttribute('aria-expanded',String(item.id===openId));
       node.style.setProperty('--annotation-color',annotationColor(item.color));
       node.style.left=item.x+'px';node.style.top=item.y+'px';
@@ -303,8 +323,9 @@
     reveal:id=>{if(key===bridge.key()&&collapsedIds.delete(id))queue();},
   };
   const closeOpen=()=>{if(openId){openId=null;queue();}};
-  document.addEventListener('pointerdown',event=>{if(!event.composedPath().includes(host))closeOpen();},true);
+  document.addEventListener('pointerdown',event=>{if(!event.composedPath().includes(host))closeOpen();else if(peek&&notes.get(peek.id)?.node.matches(':hover')){clearTimeout(peek.timer);peek=null;}},true);
   document.addEventListener('keydown',event=>{if(event.key==='Escape')closeOpen();},true);
+  document.addEventListener('pointermove',trackPeek,{passive:true});
   document.addEventListener('visibilitychange',queue);
   window.addEventListener('scroll',event=>{if(!event.target?.closest?.('#hk-note-tooltip'))queue();},{passive:true,capture:true});
   window.addEventListener('resize',queue,{passive:true});window.addEventListener('hk-reading-desk-change',()=>{queue();});

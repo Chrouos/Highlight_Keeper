@@ -1,0 +1,17 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Reading column</title><style>body{margin:0}article{width:100%}.text{margin-left:150px;width:800px}.grid{display:flex;margin-top:400px}.grid p{width:560px;margin:0 20px}h2{margin:0}</style></head><body>
+<article><h2 class="text"><span id="heading">RISC-V</span> CPU</h2><p class="text">Long reading text that wraps over lines. Long reading text that wraps over lines. Long reading text that wraps over lines. Long reading text that wraps over lines. Long reading text that wraps over lines. Long reading text that wraps over lines. Long reading text that wraps over lines. Long reading text that wraps over lines. Long reading text that wraps over lines. Long reading text that wraps over lines. Long reading text that wraps over lines. Long reading text that wraps over lines. </p><p class="text"><span id="plain">Highlighted words</span> and more reading text here. and more reading text here. and more reading text here. and more reading text here. and more reading text here. and more reading text here. and more reading text here. and more reading text here. and more reading text here. and more reading text here. </p>
+<div class="grid"><p>Left column text. Left column text. Left column text. Left column text. Left column text. Left column text. Left column text. Left column text. Left column text. Left column text. Left column text. Left column text. Left column text. Left column text. Left column text. Left column text. Left column text. Left column text. Left column text. Left column text. </p><p><span id="second">Second</span> column text. column text. column text. column text. column text. column text. column text. column text. column text. column text. column text. column text. column text. column text. column text. column text. column text. column text. column text. column text. column text. column text. column text. column text. </p></div></article><pre id="results">RUNNING</pre>
+<script src="../../reading-margin-layout.js"></script><script>
+(async()=>{const out=document.getElementById('results');try{
+ const request=new XMLHttpRequest();request.open('GET','../../contentScript.js',false);request.send();const script=request.responseText;
+ const part=script.slice(script.indexOf('const TEXT_BLOCKS ='),script.indexOf('const clipAnnotationRect ='));
+ Object.defineProperty(window,'innerWidth',{configurable:true,value:1280});document.body.style.width='1280px';
+ const column=new Function(part+'return getHighlightColumn;')();const at=id=>column(document.getElementById(id));
+ const check=(ok,message)=>{if(!ok)throw Error(message);};
+ for(const id of ['heading','plain']){const c=at(id);check(c.right<=951&&c.right>800,id+' uses the text edge, got '+c.right);check(HkReadingMargin.gutter(c,1280,304,220),id+' has room for a note');}
+ const left=document.querySelector('.grid p').getBoundingClientRect(),c=at('second');
+ check(c.left<=left.left+1,'a neighbouring column is never treated as free space');
+ const before=at('plain').right;scrollTo(0,200);check(Math.abs(at('plain').right-before)<1,'scrolling keeps the column');
+ out.textContent='PASS 6 reading column checks';
+}catch(error){out.textContent='FAIL: '+error.message;}})();
+</script></body></html>

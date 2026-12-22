@@ -32,6 +32,9 @@ assert.ok(markers[0].y+markers[0].height<=markers[1].y,'markers of nearby highli
 assert.ok(overlayLayout([{...note('a',200),column:{left:0,right:800}}],narrowView)[0].x+24<=800,'a marker stays on screen when the article fills the window');
 const leftMarker=overlayLayout([{...note('a',200),column:{left:60,right:790}}],narrowView)[0];
 assert.ok(leftMarker.x>=0&&leftMarker.x+leftMarker.width<=60,'a marker uses the left margin when only that side has room');
+const wideOpen=overlayLayout([{...note('a',200),rect:{left:60,right:120,top:200,bottom:220},column:{left:40,right:760}}],{width:860,height:800,openId:'a'});
+const wideMarker=wideOpen.find(item=>item.side==='marker'),wideCard=wideOpen.find(item=>item.side==='open');
+assert.equal(wideCard.x+wideCard.width,Math.min(wideMarker.x+24,844),'an opened note stays within reach of its marker');
 const opened=overlayLayout([note('a',200),note('b',260)],{...narrowView,openId:'a'});
 const openCards=opened.filter(item=>item.side==='open');
 assert.deepEqual(openCards.map(item=>item.id),['a'],'only the chosen note opens');

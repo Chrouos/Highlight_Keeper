@@ -23,6 +23,19 @@ window.HkReadingDeskUI={preferences:()=>({mode:'auto'}),annotationState:()=>({pi
     check(all('.thought').length===0,'a narrow window must not open cards over the article');
     check(all('.marker').length===3,'each note needs a marker');
     check(all('.marker').every(node=>node.getBoundingClientRect().left>=column.right&&node.getBoundingClientRect().right<=innerWidth),'markers must sit in the page margin');
+    const at=(x,y)=>document.dispatchEvent(new PointerEvent('pointermove',{clientX:x,clientY:y,bubbles:true}));
+    const spot=()=>{const r=all('.marker')[0].getBoundingClientRect();return[r.x+12,r.y+12];};
+    all('.marker')[0].dispatchEvent(new MouseEvent('mouseenter'));at(...spot());await wait(500);
+    check(all('.thought').length===1,'resting on a marker shows its note');
+    const shown=all('.thought')[0].getBoundingClientRect();at(shown.x+20,shown.y+20);await wait(700);
+    check(all('.thought').length===1,'the note stays while the pointer reads it');
+    at(2,2);await wait(1000);
+    check(all('.thought').length===0,'moving away closes the note');
+    all('.marker')[0].dispatchEvent(new MouseEvent('mouseenter'));at(...spot());await wait(500);
+    all('.marker')[0].click();at(2,2);await wait(900);
+    check(all('.thought').length===1,'a click keeps the note open');
+    all('.marker')[0].click();await wait(400);
+    check(all('.thought').length===0,'a second click closes it');
     all('.marker')[0].click();await wait(250);
     if(location.hash.includes('open')){out.remove();return;}
     let cards=all('.thought');

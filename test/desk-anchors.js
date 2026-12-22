@@ -11,7 +11,7 @@ const start = source.indexOf('globalThis.HkDeskBridge = {');
 assert.ok(start >= 0);
 const end = source.indexOf('\n};', start);
 assert.ok(end > start);
-const columnHelper=source.slice(source.indexOf('const getHighlightColumn ='),source.indexOf('const showNoteTooltip ='));
+const columnHelper=source.slice(source.indexOf('const TEXT_BLOCKS ='),source.indexOf('const showNoteTooltip ='));
 const bridge=vm.runInContext(columnHelper + source.slice(start, end + 3) + ';HkDeskBridge',context);
 const anchor=bridge.anchors(['a'])[0];assert.equal(anchor.column.right,900,'margin starts outside the full article boundary');assert.equal(anchor.rect.right,600,'connector still points to the actual highlight');
 require('../reading-margin-layout.js');
