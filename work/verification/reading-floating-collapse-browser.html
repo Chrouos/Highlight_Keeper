@@ -85,7 +85,7 @@ mode='hover';HkPageAnnotations.refresh();await wait(250);
 const request=new XMLHttpRequest();request.open('GET','../../contentScript.js',false);request.send();
 const script=request.responseText;
 const tooltipCode=script.slice(script.indexOf('const ensureNoteTooltip ='),script.indexOf('// ── Guided Reading'));
-const hoverStart=script.indexOf('document.addEventListener("mouseover",');
+const hoverStart=script.indexOf('const isFarFrom =');
 const hoverCode=script.slice(hoverStart,script.indexOf('document.addEventListener("mouseup",',hoverStart));
 const scrollStart=script.indexOf('window.addEventListener(\n  "scroll",',hoverStart);
 const scrollCode=script.slice(scrollStart,script.indexOf('window.addEventListener(\n  "resize",',scrollStart));

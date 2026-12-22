@@ -320,6 +320,7 @@
       updateLinks();queue();
       return true;
     },
+    cardRect:id=>notes.get(id)?.node.getBoundingClientRect(),
     reveal:id=>{if(key===bridge.key()&&collapsedIds.delete(id))queue();},
   };
   const closeOpen=()=>{if(openId){openId=null;queue();}};
