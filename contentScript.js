@@ -7510,11 +7510,6 @@ const startGuidedReading = () => {
   renderGuidedBar();
 };
 
-const isFarFrom = (rect, { clientX, clientY }) => Boolean(rect) && Math.hypot(
-  Math.max(rect.left - clientX, 0, clientX - rect.right),
-  Math.max(rect.top - clientY, 0, clientY - rect.bottom)
-) > 160;
-
 document.addEventListener("mouseover", (event) => {
   if (highlightNoteTooltip?.classList.contains("dragging")) return;
   const target = event.target?.closest?.(`.${HIGHLIGHT_CLASS}`);
@@ -7524,10 +7519,8 @@ document.addEventListener("mouseover", (event) => {
   clearTimeout(tooltipHideTimer);
   clearTimeout(tooltipShowTimer);
   const id = target.getAttribute(HIGHLIGHT_ATTR);
-  const annotations = globalThis.HkPageAnnotations;
-  const hasCard = Boolean(annotations?.emphasize(id));
-  // 卡片就在旁邊時只強調它；離滑鼠太遠會像沒反應，仍在文字旁顯示預覽。
-  if (hasCard && !isFarFrom(annotations.cardRect?.(id), event)) {
+  // 卡片已在畫面上時只強調並展開它，不再重複顯示同一則心得。
+  if (globalThis.HkPageAnnotations?.emphasize(id)) {
     hideNoteTooltip();
     return;
   }

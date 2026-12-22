@@ -22,5 +22,18 @@ HkPageAnnotations.emphasize('a');await wait(110);
 if(!shown(cards[0])||cards[3].getBoundingClientRect().y!==third)throw Error('hovering a passage must expand its note without moving the others');
 HkPageAnnotations.emphasize(null);await wait(110);
 if(cards.some(shown))throw Error('leaving the passage must restore the summary');
+const sizing=node=>node?.getAnimations().find(animation=>animation.effect.getKeyframes().some(frame=>frame.clipPath&&frame.clipPath!=='auto'));
+await wait(400);
+HkPageAnnotations.emphasize('a');for(let i=0;i<20&&!sizing(cards[0]);i++)await wait(10);
+const growing=sizing(cards[0]);if(!growing)throw Error('expanding a summary must grow from its outline');
+growing.pause();growing.currentTime=40;
+const midway=getComputedStyle(cards[0]).clipPath;
+HkPageAnnotations.emphasize(null);for(let i=0;i<20&&!marginRoot.querySelector('.ghost');i++)await wait(10);
+const ghost=marginRoot.querySelector('.ghost'),shrinking=sizing(ghost);if(!shrinking)throw Error('collapsing must shrink back to the summary');
+shrinking.pause();shrinking.currentTime=0;
+const bottom=value=>parseFloat(value.match(/[-\d.]+px/g)[2]);
+if(!(bottom(midway)>0)||Math.abs(bottom(getComputedStyle(ghost).clipPath)-bottom(midway))>1)throw Error(`an interrupted expansion must reverse from its current size (${midway} / ${getComputedStyle(ghost).clipPath})`);
+await wait(400);
+if(marginRoot.querySelector('.ghost')||cards.some(shown))throw Error('the collapsing copy was left behind');
 document.querySelector('#results').textContent='PASS: crowded notes use summaries, expand one at a time, and keep their positions';}catch(e){document.querySelector('#results').textContent='FAIL: '+e.message}})();
 </script>

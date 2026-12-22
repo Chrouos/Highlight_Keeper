@@ -21,6 +21,7 @@
     .thought.dragging{cursor:grabbing;user-select:none}
     .thought.emphasized{transform:scale(1.025);transform-origin:var(--note-origin,right top);z-index:1}
     .thought.entering,.thought.leaving{opacity:0}
+    .thought.ghost{pointer-events:none;transition:none;overflow:hidden;z-index:1}
     .label{position:absolute;right:2px;top:1px;display:flex}.label>span{display:none}
     .pin,.collapse{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border:0;border-radius:4px;background:transparent;color:var(--sub);cursor:pointer;padding:4px}
     .collapse{font:18px/1 -apple-system,BlinkMacSystemFont,sans-serif}
@@ -98,8 +99,8 @@
     current.timer||=setTimeout(()=>{if(peek===current){peek=null;closeOpen();}},500);
   };
   const leave=(id,record)=>{
-    if(record.leaving)return;record.leaving=true;record.node.classList.add('leaving');
-    record.timer=setTimeout(()=>{if(notes.get(id)===record&&record.leaving){record.node.remove();notes.delete(id);}},170);
+    if(record.leaving)return;dropGhost(record);record.leaving=true;record.node.classList.add('leaving');
+    record.timer=setTimeout(()=>{if(notes.get(id)===record&&record.leaving){dropGhost(record);record.node.remove();notes.delete(id);}},170);
   };
   const bindDrag=(node,{move,drop,cancel,preview,origin=()=>node.getBoundingClientRect()})=>{
     let drag=null;
@@ -193,6 +194,55 @@
     setTimeout(()=>node.classList.remove('entering'),20);
     return record;
   };
+  // The card takes its final size at once; only the visible part grows or shrinks, so text never reflows.
+  const RESIZE={duration:260,easing:'cubic-bezier(0.32, 0.72, 0, 1)'};
+  const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
+  const boxOf=(node,{x,y})=>({x,y,width:node.offsetWidth,height:node.offsetHeight});
+  const clipTo=(box,part)=>`inset(${part.y-box.y}px ${box.x+box.width-part.x-part.width}px ${box.y+box.height-part.y-part.height}px ${part.x-box.x}px round 8px)`;
+  const visibleBox=(node,box)=>{
+    const values=/^inset\(([^r)]*)/.exec(getComputedStyle(node).clipPath)?.[1].trim().split(/\s+/).map(value=>Math.max(0,parseFloat(value)||0));
+    if(!values)return box;
+    const [top,right=top,bottom=top,left=right]=values;
+    return {x:box.x+left,y:box.y+top,width:box.width-left-right,height:box.height-top-bottom};
+  };
+  const dropGhost=record=>{record.ghost?.node.remove();record.ghost=null;};
+  const captureResize=(record,item)=>{
+    const {node,entry}=record,engaged=value=>value.peek||value.id===openId;
+    const wasEngaged=record.engaged;record.engaged=Boolean(engaged(item));
+    if(record.ghost&&(!item.compact||item.x!==record.ghost.x||item.y!==record.ghost.y)&&Boolean(entry.compact)===Boolean(item.compact))dropGhost(record);
+    // Cards that change size because the page scrolled or filled up are not animated.
+    if(Boolean(entry.compact)===Boolean(item.compact)||!wasEngaged&&!record.engaged||node.classList.contains('dragging')){
+      if(!item.compact)dropGhost(record);
+      return null;
+    }
+    const box=boxOf(node,entry);
+    let from=visibleBox(node,box),copy=null;
+    if(item.compact){
+      copy=node.cloneNode(true);copy.classList.add('ghost');copy.classList.remove('emphasized','entering','leaving');
+      copy.setAttribute('aria-hidden','true');copy.inert=true;
+    }else if(record.ghost)from=visibleBox(record.ghost.node,record.ghost.box);
+    const transform=getComputedStyle(node).transform;
+    dropGhost(record);
+    return {box,from,copy,transform};
+  };
+  const playResize=(record,item,{box,from,copy,transform})=>{
+    record.resize?.cancel();record.resize=null;
+    if(reducedMotion.matches){if(!item.compact)record.text.animate({opacity:[0,1]},RESIZE);return;}
+    const to=boxOf(record.node,item);
+    if(!copy){
+      // The last stretch only uncovers the shadow around the finished card.
+      record.resize=record.node.animate([{clipPath:clipTo(to,from)},{clipPath:clipTo(to,to),offset:.94},{clipPath:'inset(-24px round 8px)'}],RESIZE);
+      record.text.animate({opacity:[0,1]},RESIZE);
+      return;
+    }
+    // A copy shrinks onto the summary underneath. Its text goes first, so the two never overlap.
+    root.append(copy);
+    const ghost={node:copy,box,x:item.x,y:item.y};record.ghost=ghost;
+    for(const child of copy.children)child.animate({opacity:[getComputedStyle(child).opacity,0]},{duration:90,easing:'ease-out',fill:'forwards'});
+    copy.animate({opacity:[1,0]},{delay:90,duration:RESIZE.duration-90,easing:'ease-out',fill:'forwards'});
+    copy.animate({clipPath:[clipTo(box,from),clipTo(box,to)],transform:[transform,'none']},{...RESIZE,fill:'forwards'});
+    setTimeout(()=>{copy.remove();if(record.ghost===ghost)record.ghost=null;},RESIZE.duration);
+  };
   const annotationColor=color=>/^#[0-9a-f]{3,8}$/i.test(color||'')?color:'#e8edf8';
   const renderMarkers=list=>{
     const active=new Set(list.map(item=>item.id));
@@ -269,7 +319,7 @@
     const active=new Set(layout.map(item=>item.id));
     for(const [id,record]of notes)if(!active.has(id)){
       dragPositions.delete(id);
-      if(layout.length||collapsedIds.has(id)||manualPositions.has(id)){clearTimeout(record.timer);record.node.remove();notes.delete(id);}else leave(id,record);
+      if(layout.length||collapsedIds.has(id)||manualPositions.has(id)){clearTimeout(record.timer);dropGhost(record);record.node.remove();notes.delete(id);}else leave(id,record);
     }
     if(hoveredId&&!active.has(hoveredId)&&!markers.has(hoveredId))hoveredId=null;
     svg.replaceChildren();
@@ -280,11 +330,13 @@
     svg.setAttribute('width',String(innerWidth));svg.setAttribute('height',String(innerHeight));svg.setAttribute('viewBox',`0 0 ${innerWidth} ${innerHeight}`);
     for(const item of layout){
       let record=notes.get(item.id);if(!record){record=make(item);notes.set(item.id,record);}
+      const resize=captureResize(record,item);
       clearTimeout(record.timer);record.leaving=false;record.node.classList.remove('leaving');record.entry=item;
       if(record.note!==item.note){record.note=item.note;HkParsers.renderNote(record.text,item.note);}
       record.summary.textContent=summarize(item.note);record.node.classList.toggle('compact',Boolean(item.compact));record.node.tabIndex=item.crowded?0:-1;
       record.node.style.setProperty('--annotation-color',annotationColor(item.color));record.node.classList.toggle('open',item.side==='open');record.quote.title=item.text||'';record.node.style.setProperty('--reader-font',(settings.fontSize||14)+'px');record.node.classList.toggle('long',item.long);record.quote.textContent=item.text||'';record.node.dataset.side=item.side;record.node.style.left=item.x+'px';record.node.style.top=item.y+'px';record.node.style.width=item.width+'px';record.node.style.maxHeight=item.height+'px';
       record.node.style.setProperty('--note-origin',item.rect&&item.x<item.rect.left?'right center':'left center');
+      if(resize)playResize(record,item,resize);
       const geometry=item.side==='open'?null:HkReadingMargin.connector(item);
       if(geometry){
         const background=document.createElementNS('http://www.w3.org/2000/svg','path');background.classList.add('connector-backdrop');background.setAttribute('d',geometry.path);svg.append(background);
@@ -297,7 +349,7 @@
   };
   const reload=async()=>{
     const seq=++version,source=bridge.key();
-    if(source!==key){emphasizedId=null;openId=null;hoveredId=null;renderMarkers([]);updateLinks();manualPositions.clear();dragPositions.clear();collapsedIds.clear();for(const record of notes.values()){clearTimeout(record.timer);record.node.remove();}notes.clear();svg.replaceChildren();items=[];key=source;}
+    if(source!==key){emphasizedId=null;openId=null;hoveredId=null;renderMarkers([]);updateLinks();manualPositions.clear();dragPositions.clear();collapsedIds.clear();for(const record of notes.values()){clearTimeout(record.timer);dropGhost(record);record.node.remove();}notes.clear();svg.replaceChildren();items=[];key=source;}
     try{const entries=await bridge.highlights(source);if(seq!==version||source!==bridge.key())return;items=(Array.isArray(entries)?entries:[]).filter(item=>typeof item.note==='string'&&item.note.trim());queue();}catch(_error){}
   };
   globalThis.HkPageAnnotations={
@@ -321,7 +373,6 @@
       updateLinks();queue();
       return true;
     },
-    cardRect:id=>notes.get(id)?.node.getBoundingClientRect(),
     reveal:id=>{if(key===bridge.key()&&collapsedIds.delete(id))queue();},
   };
   const closeOpen=()=>{if(openId){openId=null;queue();}};
