@@ -977,12 +977,30 @@ body {
   max-width: 520px;
 }
 
-.hk-tag-assistant { display: grid; gap: 8px; margin-bottom: 18px; padding: 12px; border: 1px solid var(--hk-line); border-radius: var(--hk-radius); }
+.hk-tag-assistant { display: grid; gap: 8px; padding: 12px; border: 1px solid var(--hk-line); border-radius: var(--hk-radius); }
 .hk-tag-assistant p { margin: 0; }
 .hk-tag-assistant button { justify-self: start; }
 .hk-tag-assistant textarea { width: 100%; resize: vertical; }
-.hk-tag-assistant [data-role="result"] { white-space: pre-wrap; }
-.hk-tag-assistant [hidden] { display: none; }
+.hk-tag-assistant [data-role="result"]:empty { display: none; }
+.hk-tag-ai summary { width: fit-content; padding: 4px 0; font-size: 13px; font-weight: 500; cursor: pointer; }
+.hk-tag-ai[open] summary { margin-bottom: 6px; }
+#tagNotice { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 20px; font-size: 13px; background: var(--hk-blue-lit); border-bottom: 1px solid var(--hk-line); }
+#tagNotice.is-empty { padding: 0; border: 0; }
+#tagSuggestions { margin: 0; }
+#tagSuggestions h4 { margin: 0; font-size: 14px; font-weight: 600; }
+#tagSuggestions p { margin: 2px 0 8px; font-size: 12px; color: var(--hk-soft); }
+#tagSuggestions ul { margin: 0 0 12px; padding: 0; list-style: none; }
+#tagSuggestions li { display: flex; align-items: flex-start; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--hk-line); }
+#tagSuggestions li > input { flex-shrink: 0; margin: 7px 0 0; accent-color: var(--hk-blue); }
+#tagSuggestions li.is-off .hk-tag-group { opacity: .5; }
+.hk-tag-group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.hk-tag-choice { font: inherit; font-size: 13px; padding: 3px 10px; border: 1px solid var(--hk-line-strong); border-radius: 999px; background: transparent; color: var(--hk-ink); cursor: pointer; overflow-wrap: anywhere; text-align: left; }
+.hk-tag-choice:hover { background: var(--hk-sub); }
+.hk-tag-choice[aria-pressed="true"] { border-color: var(--hk-blue); background: var(--hk-blue-lit); font-weight: 600; }
+.hk-tag-drop { width: 24px; height: 24px; margin-left: -4px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--hk-soft); font-size: 15px; cursor: pointer; }
+.hk-tag-drop:hover { background: var(--hk-sub); color: var(--hk-ink); }
+.hk-tag-choice:focus-visible, .hk-tag-drop:focus-visible { outline: 2px solid var(--hk-blue); outline-offset: 2px; }
+#tagBulkBar { display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: center; gap: 8px; }
 
 .hk-manager-tagmgr-list {
   display: flex;
@@ -1146,7 +1164,7 @@ body {
 .hk-manager-card-tags button { cursor: pointer; font: inherit; font-size: 11px; color: var(--hk-soft); border: 0; border-radius: 4px; background: var(--hk-sub); padding: 2px 7px; }
 .hk-manager-excerpt { margin: 8px 0; color: var(--hk-soft); font-size: 13px; overflow-wrap: anywhere; }
 .hk-manager-tagmgr-dialog { max-width: 760px; }
-.hk-tag-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 16px 0; padding: 12px; background: var(--hk-sub); border-radius: 6px; }
+.hk-tag-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; padding: 12px; background: var(--hk-sub); border-radius: 6px; }
 .hk-tag-tools input { flex: 1 1 200px; min-width: 0; }
 .hk-tag-tools p { flex-basis: 100%; margin: 0; font-size: 12px; color: var(--hk-soft); }
 .hk-manager-tagmgr-name { flex: 1; flex-shrink: 1; }

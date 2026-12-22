@@ -1820,27 +1820,116 @@ const normalizeTagsInput = (input) => {
 
 
 // ── 標籤整理：改名／併入／刪除，一次套用到所有頁面 ─────────────────
-// newTag 已存在＝合併（去重）；newTag 空字串＝從所有頁面移除。回傳動到的頁數。
-const renameTagEverywhere = async (oldTag, newTag) => {
+// mapping 的目標已存在＝合併（去重）；空字串＝從所有頁面移除。
+const applyTagMapping = async (mapping, describe) => {
   const stored = await chrome.storage.local.get(PAGE_META_KEY);
-  const meta = { ...(stored[PAGE_META_KEY] || {}) };
-  let touched = 0;
-  Object.entries(meta).forEach(([url, entry]) => {
-    const tags = Array.isArray(entry?.tags) ? entry.tags : [];
-    if (!tags.includes(oldTag)) return;
-    const seen = new Set();
-    const next = [];
-    tags.forEach((tag) => {
-      const name = tag === oldTag ? newTag : tag;
-      if (!name || seen.has(name)) return;
-      seen.add(name);
-      next.push(name);
-    });
-    meta[url] = { ...entry, tags: next, updatedAt: Date.now() };
-    touched += 1;
+  const { meta, changes } = window.HkTagOrganizer.remapTags(stored[PAGE_META_KEY] || {}, mapping);
+  if (changes.length) await chrome.storage.local.set({ [PAGE_META_KEY]: meta });
+  await refreshAfterTagChange();
+  showTagNotice(describe(changes.length), changes);
+};
+const undoTagChange = async (changes) => {
+  const stored = await chrome.storage.local.get(PAGE_META_KEY);
+  const { meta, restored } = window.HkTagOrganizer.restoreTags(stored[PAGE_META_KEY] || {}, changes);
+  if (restored) await chrome.storage.local.set({ [PAGE_META_KEY]: meta });
+  await refreshAfterTagChange();
+  showTagNotice(t("manager.tagUndone", { count: restored }));
+};
+const reportTagError = (error) => {
+  console.debug("更新標籤失敗", error);
+  setStatus(t("manager.errTagsUpdate"), true);
+};
+const showTagNotice = (message = "", changes = []) => {
+  const notice = ensureTagManagerOverlay().querySelector("#tagNotice");
+  notice.replaceChildren(message);
+  notice.classList.toggle("is-empty", !message);
+  if (!changes.length) return;
+  const undo = document.createElement("button");
+  undo.type = "button";
+  undo.className = "hk-manager-btn hk-manager-btn-ghost";
+  undo.textContent = t("desk.undo");
+  undo.addEventListener("click", () => {
+    undo.disabled = true;
+    undoTagChange(changes).catch(reportTagError);
   });
-  if (touched) await chrome.storage.local.set({ [PAGE_META_KEY]: meta });
-  return touched;
+  notice.append(undo);
+};
+const countTags = () => {
+  const counts = new Map();
+  state.pages.forEach((page) => (Array.isArray(page.tags) ? page.tags : []).forEach((tag) => {
+    const name = String(tag).trim();
+    if (name) counts.set(name, (counts.get(name) || 0) + 1);
+  }));
+  return counts;
+};
+const listTagCounts = () => [...countTags()].map(([name, count]) => ({ name, count }));
+
+let suggestedMerges = [];
+// 使用者對每組建議的選擇，重繪後仍保留。
+const groupChoices = new Map();
+const renderTagSuggestions = () => {
+  const section = ensureTagManagerOverlay().querySelector("#tagSuggestions");
+  const groups = window.HkTagOrganizer.suggestGroups(listTagCounts(), suggestedMerges).map((group) => {
+    if (!groupChoices.has(group.key)) groupChoices.set(group.key, { keep: group.keep, checked: true, excluded: new Set() });
+    return { ...group, choice: groupChoices.get(group.key) };
+  });
+  section.hidden = !groups.length;
+  section.querySelector("h4").textContent = t("manager.tagSuggestHeading", { count: groups.length });
+  const merging = groups.filter(({ choice }) => choice.checked);
+  const apply = section.querySelector("#tagSuggestApply");
+  apply.textContent = t("manager.tagSuggestApply", { count: merging.length });
+  apply.disabled = !merging.length;
+  apply.onclick = async () => {
+    apply.disabled = true;
+    const mapping = new Map(merging.flatMap(({ tags, choice }) => tags
+      .filter(({ name }) => name !== choice.keep && !choice.excluded.has(name))
+      .map(({ name }) => [name, choice.keep])));
+    try { await applyTagMapping(mapping, (count) => t("manager.tagAiDone", { count })); }
+    catch (error) { reportTagError(error); renderTagSuggestions(); }
+  };
+  // 重繪會換掉按鈕，把鍵盤焦點放回同一個位置。
+  const update = (change, focusKey) => {
+    change();
+    renderTagSuggestions();
+    [...section.querySelectorAll("[data-focus]")].find((node) => node.dataset.focus === focusKey)?.focus();
+  };
+  section.querySelector("ul").replaceChildren(...groups.map(({ key, tags, choice }) => {
+    const row = document.createElement("li");
+    const check = document.createElement("input");
+    check.type = "checkbox";
+    check.checked = choice.checked;
+    check.dataset.focus = key;
+    check.setAttribute("aria-label", t("manager.tagSuggestInclude", { tag: choice.keep }));
+    check.addEventListener("change", () => update(() => { choice.checked = check.checked; }, key));
+    const chips = document.createElement("div");
+    chips.className = "hk-tag-group";
+    chips.setAttribute("role", "group");
+    chips.setAttribute("aria-label", t("manager.tagSuggestPick"));
+    const active = tags.filter(({ name }) => !choice.excluded.has(name));
+    active.forEach(({ name, count }) => {
+      const kept = name === choice.keep;
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "hk-tag-choice";
+      chip.dataset.focus = `${key}:${name}`;
+      chip.setAttribute("aria-pressed", String(kept));
+      chip.textContent = `${kept ? `${t("manager.tagSuggestKeep")} ` : ""}${name} · ${t("manager.tagMgrPages", { count })}`;
+      chip.addEventListener("click", () => update(() => { choice.keep = name; choice.checked = true; }, chip.dataset.focus));
+      chips.append(chip);
+      if (kept || active.length < 3) return;
+      const drop = document.createElement("button");
+      drop.type = "button";
+      drop.className = "hk-tag-drop";
+      drop.textContent = "×";
+      drop.title = t("manager.tagSuggestExclude", { tag: name });
+      drop.setAttribute("aria-label", drop.title);
+      drop.addEventListener("click", () => update(() => choice.excluded.add(name), `${key}:${choice.keep}`));
+      chips.append(drop);
+    });
+    row.classList.toggle("is-off", !choice.checked);
+    row.append(check, chips);
+    return row;
+  }));
 };
 
 let tagManagerOverlayEl = null;
@@ -1883,68 +1972,50 @@ const ensureTagManagerOverlay = () => {
   body.className = "hk-manager-detail-body";
   const assistant = document.createElement("section");
   assistant.className = "hk-tag-assistant";
-  assistant.innerHTML = `<p data-role="hint"></p><button type="button" class="hk-manager-btn" data-role="copy"></button><textarea class="hk-manager-input" rows="4" data-role="reply"></textarea><button type="button" class="hk-manager-btn hk-manager-btn-muted" data-role="preview"></button><div data-role="result" aria-live="polite"></div><button type="button" class="hk-manager-btn" data-role="apply" hidden></button>`;
-  const hint = assistant.querySelector('[data-role="hint"]');
+  assistant.innerHTML = `<p data-role="hint"></p><button type="button" class="hk-manager-btn" data-role="copy"></button><textarea class="hk-manager-input" rows="3" data-role="reply"></textarea><div data-role="result" role="status"></div>`;
   const copy = assistant.querySelector('[data-role="copy"]');
   const reply = assistant.querySelector('[data-role="reply"]');
-  const preview = assistant.querySelector('[data-role="preview"]');
   const result = assistant.querySelector('[data-role="result"]');
-  const apply = assistant.querySelector('[data-role="apply"]');
-  hint.textContent = t("manager.tagAiHint");
+  assistant.querySelector('[data-role="hint"]').textContent = t("manager.tagAiHint");
   copy.textContent = t("manager.tagAiCopy");
   reply.placeholder = t("manager.tagAiPlaceholder");
-  preview.textContent = t("manager.tagAiPreview");
-  apply.textContent = t("manager.tagAiApply");
-  const tagCounts = () => {
-    const counts = new Map();
-    state.pages.forEach((page) => (page.tags || []).forEach((tag) => counts.set(tag, (counts.get(tag) || 0) + 1)));
-    return [...counts].map(([name, count]) => ({ name, count }));
-  };
-  let proposed = null;
+  reply.setAttribute("aria-label", t("manager.tagAiPlaceholder"));
   copy.addEventListener("click", async () => {
     try {
-      await navigator.clipboard.writeText(window.HkTagOrganizer.prompt(tagCounts()));
+      await navigator.clipboard.writeText(window.HkTagOrganizer.prompt(listTagCounts()));
       result.textContent = t("manager.tagAiCopied");
+      reply.focus();
     } catch (_error) { result.textContent = t("manager.tagAiCopyError"); }
   });
-  reply.addEventListener("input", () => { proposed = null; apply.hidden = true; result.textContent = ""; });
-  preview.addEventListener("click", () => {
-    try {
-      proposed = window.HkTagOrganizer.parse(reply.value, tagCounts());
-      result.textContent = proposed.length ? proposed.map(({ from, to }) => `${from} → ${to}`).join("\n") : t("manager.tagAiEmpty");
-      apply.hidden = !proposed.length;
-    } catch (_error) { proposed = null; apply.hidden = true; result.textContent = t("manager.tagAiInvalid"); }
-  });
-  apply.addEventListener("click", async () => {
-    if (!proposed?.length) return;
-    apply.disabled = true;
-    try {
-      const merges = window.HkTagOrganizer.parse(reply.value, tagCounts());
-      const mapping = new Map(merges.map(({ from, to }) => [from, to]));
-      const stored = await chrome.storage.local.get(PAGE_META_KEY);
-      const meta = { ...(stored[PAGE_META_KEY] || {}) };
-      let touched = 0;
-      Object.entries(meta).forEach(([url, entry]) => {
-        const tags = Array.isArray(entry?.tags) ? entry.tags : [];
-        if (!tags.some((tag) => mapping.has(tag))) return;
-        meta[url] = { ...entry, tags: [...new Set(tags.map((tag) => mapping.get(tag) || tag))], updatedAt: Date.now() };
-        touched++;
-      });
-      if (touched) await chrome.storage.local.set({ [PAGE_META_KEY]: meta });
-      proposed = null; apply.hidden = true; reply.value = "";
-      await refreshAfterTagChange();
-      result.textContent = t("manager.tagAiDone", { count: touched });
-    } catch (_error) { result.textContent = t("manager.tagAiInvalid"); apply.hidden = true; }
-    finally { apply.disabled = false; }
+  // 貼上就直接列出建議，不用再按一次預覽。
+  reply.addEventListener("input", () => {
+    suggestedMerges = [];
+    result.textContent = "";
+    if (reply.value.trim()) {
+      try {
+        const { merges, skipped } = window.HkTagOrganizer.parse(reply.value, listTagCounts());
+        suggestedMerges = merges;
+        result.textContent = [
+          merges.length ? t("manager.tagAiFound", { count: merges.length }) : t("manager.tagAiEmpty"),
+          skipped ? t("manager.tagAiSkipped", { count: skipped }) : "",
+        ].filter(Boolean).join(" ");
+      } catch (_error) { result.textContent = t("manager.tagAiInvalid"); }
+    }
+    renderTagSuggestions();
   });
   const assistantDetails = document.createElement("details");
   const assistantSummary = document.createElement("summary");
   assistantSummary.textContent = t("manager.tagAiHeading");
   assistantDetails.append(assistantSummary, assistant);
-  body.appendChild(assistantDetails);
+  assistantDetails.className = "hk-tag-ai";
+  const suggestions = document.createElement("section");
+  suggestions.id = "tagSuggestions";
+  suggestions.innerHTML = `<h4></h4><p></p><ul></ul><button type="button" id="tagSuggestApply" class="hk-manager-btn hk-manager-btn-muted"></button>`;
+  suggestions.querySelector("p").textContent = t("manager.tagSuggestHint");
+  body.append(assistantDetails, suggestions);
   const tools = document.createElement("div");
   tools.className = "hk-tag-tools";
-  tools.innerHTML = `<input type="search" id="tagManagerSearch" class="hk-manager-input"><select id="tagManagerSort" class="hk-manager-sort"><option value="rare"></option><option value="popular"></option><option value="name"></option></select><p id="tagManagerSelected" role="status"></p><input id="tagMergeTarget" class="hk-manager-input" list="hk-manager-tagmgr-datalist"><button type="button" id="tagBulkMerge" class="hk-manager-btn"></button>`;
+  tools.innerHTML = `<input type="search" id="tagManagerSearch" class="hk-manager-input"><select id="tagManagerSort" class="hk-manager-sort"><option value="rare"></option><option value="popular"></option><option value="name"></option></select><div id="tagBulkBar" hidden><p id="tagManagerSelected" role="status"></p><input id="tagMergeTarget" class="hk-manager-input" list="hk-manager-tagmgr-datalist"><button type="button" id="tagBulkMerge" class="hk-manager-btn"></button></div>`;
   tools.querySelector("#tagManagerSearch").placeholder = t("manager.findTag");
   tools.querySelector("#tagManagerSearch").setAttribute("aria-label", t("manager.findTag"));
   tools.querySelector("#tagManagerSort").setAttribute("aria-label", t("manager.sortLabel"));
@@ -1958,15 +2029,13 @@ const ensureTagManagerOverlay = () => {
     const target = tools.querySelector("#tagMergeTarget").value.trim();
     if (!target || !selectedManagerTags.size) return;
     if (!await openConfirmDialog({ title: t("manager.mergeSelectedTags"), message: t("manager.mergeTagsConfirm", { count: selectedManagerTags.size, target }), confirmLabel: t("manager.tagMgrApply"), cancelLabel: t("manager.btnCancel") })) return;
-    const button = tools.querySelector("#tagBulkMerge");
-    button.disabled = true;
     try {
-      const stored = await chrome.storage.local.get(PAGE_META_KEY);
-      await chrome.storage.local.set({ [PAGE_META_KEY]: window.HkTagOrganizer.mergeTags(stored[PAGE_META_KEY] || {}, [...selectedManagerTags], target) });
+      await applyTagMapping(new Map([...selectedManagerTags].filter((tag) => tag !== target).map((tag) => [tag, target])),
+        (count) => t("manager.tagAiDone", { count }));
       selectedManagerTags.clear();
-      await refreshAfterTagChange();
-    } catch (error) { setStatus(t("manager.errTagsUpdate"), true); }
-    finally { button.disabled = false; }
+      tools.querySelector("#tagMergeTarget").value = "";
+      renderTagManagerRows();
+    } catch (error) { reportTagError(error); }
   });
   body.appendChild(tools);
   const list = document.createElement("div");
@@ -1976,8 +2045,11 @@ const ensureTagManagerOverlay = () => {
   body.appendChild(list);
   body.appendChild(datalist);
 
-  dialog.appendChild(header);
-  dialog.appendChild(body);
+  const notice = document.createElement("div");
+  notice.id = "tagNotice";
+  notice.className = "is-empty";
+  notice.setAttribute("role", "status");
+  dialog.append(header, notice, body);
   overlay.appendChild(backdrop);
   overlay.appendChild(dialog);
   document.body.appendChild(overlay);
@@ -1999,13 +2071,8 @@ const renderTagManagerRows = () => {
   const datalist = overlay.querySelector("#hk-manager-tagmgr-datalist");
   if (!list || !datalist) return;
 
-  const counts = new Map();
-  state.pages.forEach((page) => {
-    (Array.isArray(page.tags) ? page.tags : []).forEach((tag) => {
-      const name = String(tag).trim();
-      if (name) counts.set(name, (counts.get(name) || 0) + 1);
-    });
-  });
+  renderTagSuggestions();
+  const counts = countTags();
 
   datalist.innerHTML = "";
   [...counts.keys()]
@@ -2032,8 +2099,11 @@ const renderTagManagerRows = () => {
   const query = overlay.querySelector("#tagManagerSearch").value;
   const order = overlay.querySelector("#tagManagerSort").value;
   [...selectedManagerTags].forEach((tag) => { if (!counts.has(tag)) selectedManagerTags.delete(tag); });
-  overlay.querySelector("#tagManagerSelected").textContent = t("manager.selectedTagCount", { count: selectedManagerTags.size });
-  overlay.querySelector("#tagBulkMerge").disabled = !selectedManagerTags.size;
+  const updateBulkBar = () => {
+    overlay.querySelector("#tagBulkBar").hidden = !selectedManagerTags.size;
+    overlay.querySelector("#tagManagerSelected").textContent = t("manager.selectedTagCount", { count: selectedManagerTags.size });
+  };
+  updateBulkBar();
   sorted.sort((a, b) => order === "name" ? a[0].localeCompare(b[0]) : order === "popular" ? b[1] - a[1] : a[1] - b[1]);
   const matchingTags = sorted.filter(([name]) => window.HkTagOrganizer.matches(name, query));
   if (!matchingTags.length) { const empty = document.createElement("p"); empty.className = "hk-manager-detail-empty"; empty.textContent = t("manager.tagNoMatch"); list.appendChild(empty); }
@@ -2048,28 +2118,24 @@ const renderTagManagerRows = () => {
     const input = document.createElement("input");
     input.className = "hk-manager-input hk-manager-tagmgr-input";
     input.placeholder = t("manager.tagMgrPlaceholder");
+    input.setAttribute("aria-label", `${name}：${t("manager.tagMgrPlaceholder")}`);
     input.setAttribute("list", "hk-manager-tagmgr-datalist");
 
     const applyRename = async () => {
       const target = input.value.trim();
       if (!target || target === name) return;
       try {
-        const touched = await renameTagEverywhere(name, target);
-        await refreshAfterTagChange();
-        setStatus(
-          t("manager.statusTagRenamed", { old: name, new: target, count: touched })
-        );
-      } catch (error) {
-        console.debug("標籤改名失敗", error);
-        setStatus(t("manager.errTagsUpdate"), true);
-      }
+        await applyTagMapping(new Map([[name, target]]), (count) => t("manager.statusTagRenamed", { old: name, new: target, count }));
+      } catch (error) { reportTagError(error); }
     };
 
     const applyBtn = document.createElement("button");
     applyBtn.type = "button";
     applyBtn.className = "hk-manager-btn hk-manager-btn-muted";
     applyBtn.textContent = t("manager.tagMgrApply");
+    applyBtn.hidden = true;
     applyBtn.addEventListener("click", applyRename);
+    input.addEventListener("input", () => { applyBtn.hidden = !input.value.trim() || input.value.trim() === name; });
     input.addEventListener("keydown", (event) => {
       if (event.key === "Enter") {
         event.preventDefault();
@@ -2090,13 +2156,8 @@ const renderTagManagerRows = () => {
       });
       if (!ok) return;
       try {
-        const touched = await renameTagEverywhere(name, "");
-        await refreshAfterTagChange();
-        setStatus(t("manager.statusTagDeleted", { tag: name, count: touched }));
-      } catch (error) {
-        console.debug("刪除標籤失敗", error);
-        setStatus(t("manager.errTagsUpdate"), true);
-      }
+        await applyTagMapping(new Map([[name, ""]]), (count) => t("manager.statusTagDeleted", { tag: name, count }));
+      } catch (error) { reportTagError(error); }
     });
 
     const checkbox = document.createElement("input");
@@ -2105,8 +2166,7 @@ const renderTagManagerRows = () => {
     checkbox.setAttribute("aria-label", name);
     checkbox.addEventListener("change", () => {
       if (checkbox.checked) selectedManagerTags.add(name); else selectedManagerTags.delete(name);
-      overlay.querySelector("#tagManagerSelected").textContent = t("manager.selectedTagCount", { count: selectedManagerTags.size });
-      overlay.querySelector("#tagBulkMerge").disabled = !selectedManagerTags.size;
+      updateBulkBar();
     });
     row.appendChild(checkbox);
     row.appendChild(label);
@@ -2120,6 +2180,7 @@ const renderTagManagerRows = () => {
 const openTagManager = async () => {
   await fetchAllPages();
   const overlay = ensureTagManagerOverlay();
+  showTagNotice();
   renderTagManagerRows();
   showDialog(overlay, () => hideDialog(overlay));
 };
