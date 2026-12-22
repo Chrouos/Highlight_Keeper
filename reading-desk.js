@@ -31,6 +31,7 @@
     .head{display:flex;align-items:center;gap:6px;padding:9px 11px;border-bottom:1px solid var(--line);cursor:grab;touch-action:none;user-select:none;flex-shrink:0;color:var(--sub);font-size:11px}.handle{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.head button{display:inline-flex;align-items:center;justify-content:center;min-width:26px;min-height:26px;border:0;background:transparent;color:var(--sub);padding:2px 6px;border-radius:4px}.head button:hover{background:var(--soft)}
     .body{flex:0 0 auto;max-height:min(220px,32vh);padding:14px;overflow:auto;overscroll-behavior:contain}.quote{margin:0;border-left:3px solid var(--quote,#d9c55d);padding-left:11px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto;color:var(--ink);font-size:14px;line-height:1.7}.source{display:flex;align-items:center;gap:5px;font-size:11px;color:var(--blue);border:0;background:transparent;padding:9px 0 0}.source:hover{text-decoration:underline}
     textarea{border:0;border-top:1px solid var(--line);background:var(--bg);color:var(--ink);padding:13px;width:100%;min-height:95px;height:105px;max-height:min(220px,38vh);resize:vertical;line-height:1.8;display:block;flex-shrink:0}.note textarea{height:150px;min-height:100px;border:0}.collapsed .body,.collapsed textarea,.collapsed .note-preview,.collapsed .edit-thought{display:none}
+    .card.is-linked{border-color:var(--blue);box-shadow:0 0 0 1px var(--blue),0 4px 18px #00000010}
     .card textarea:focus-visible{outline-offset:-2px}
     .note-preview{flex:0 0 auto;border-top:1px solid var(--line);padding:13px;max-height:min(260px,38vh);overflow:auto;overscroll-behavior:contain;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.8}.edit-thought{flex:none;align-self:flex-start;margin:0 10px 8px;padding:4px;border:0;background:transparent;color:var(--blue);font-size:11px}.edit-thought:hover{text-decoration:underline}
     .dock{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 16px);pointer-events:auto;border:1px solid var(--line);border-radius:12px;background:var(--bg);box-shadow:0 5px 30px #0002;padding:7px;display:flex;align-items:center;gap:3px;flex-wrap:wrap;justify-content:center}.dock button{display:flex;gap:5px;align-items:center;border:0;border-radius:7px;background:transparent;color:var(--sub);padding:7px 9px;font-size:12px;white-space:nowrap}.dock button:hover{color:var(--blue);background:var(--blue-soft)}.save{font-size:11px;color:var(--sub);max-width:210px;padding:0 7px;overflow-wrap:anywhere}.retry{color:var(--blue)!important}.dock .brand{color:var(--blue);font-size:12px;font-weight:600;padding:0 7px}.icon-only{min-width:28px;min-height:28px}.dock button:disabled{opacity:.45;cursor:default}@media(max-width:950px){.dock .brand{display:none}}
@@ -615,6 +616,14 @@
       dockRect:visible?dock.getBoundingClientRect():null,
       contextRect:visible?canvas.querySelector('.context-card:not([hidden])')?.getBoundingClientRect():null,
     }),
+    emphasize:id=>{
+      canvas?.querySelector('.is-linked')?.classList.remove('is-linked');
+      const card=visible&&key===bridge.key()&&desk.cards.find(item=>item.type==='quote'&&item.highlightId===id);
+      const node=card&&[...canvas.children].find(item=>item.dataset.cardId===card.id);
+      // A card reduced to its title does not show the note, so the preview is still needed.
+      if(!node||node.hidden||node.matches('.collapsed,.layout-collapsed'))return false;
+      node.classList.add('is-linked');return true;
+    },
     locateExisting:(id,placement)=>{
       if(!visible||key!==bridge.key())return false;
       const card=desk.cards.find(card=>card.type==='quote'&&card.highlightId===id);

@@ -7520,7 +7520,9 @@ document.addEventListener("mouseover", (event) => {
   clearTimeout(tooltipShowTimer);
   const id = target.getAttribute(HIGHLIGHT_ATTR);
   // 卡片已在畫面上時只強調並展開它，不再重複顯示同一則心得。
-  if (globalThis.HkPageAnnotations?.emphasize(id)) {
+  const inMargin = globalThis.HkPageAnnotations?.emphasize(id);
+  const onDesk = globalThis.HkReadingDeskUI?.emphasize?.(id);
+  if (inMargin || onDesk) {
     hideNoteTooltip();
     return;
   }
@@ -7538,6 +7540,7 @@ document.addEventListener("mouseout", (event) => {
   if (to && to.getAttribute(HIGHLIGHT_ATTR) === from.getAttribute(HIGHLIGHT_ATTR)) return;
   clearTimeout(tooltipShowTimer);
   globalThis.HkPageAnnotations?.emphasize(null);
+  globalThis.HkReadingDeskUI?.emphasize?.(null);
   scheduleNoteTooltipHide(600);
 });
 
