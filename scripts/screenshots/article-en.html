@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Write your thoughts beside the text</title>
+<style>
+:root { color-scheme: light; --ink: #24262b; --soft: #6b7180; --paper: #fff; }
+:root.dark { color-scheme: dark; --ink: #e4e6eb; --soft: #9aa0ad; --paper: #15161a; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 17px/1.8 system-ui, sans-serif; }
+article { width: 600px; margin: 56px auto 400px; }
+h1 { margin: 0 0 6px; font-size: 32px; line-height: 1.4; }
+h2 { margin: 34px 0 8px; font-size: 21px; }
+p { margin: 0 0 20px; }
+.byline { color: var(--soft); font-size: 14px; }
+</style>
+</head>
+<body>
+<article>
+<h1>Write your thoughts beside the text</h1>
+<p class="byline">On reading · Demo article</p>
+<p>We tend to keep notes somewhere else. Open them a few weeks later and only the conclusions are left. The trouble isn't memory. It's that the note has left its context.</p>
+<p>Margin notes are simple: when a sentence moves you, write your reaction next to it. The next time you visit, the text and the thought come back together.</p>
+<h2>React first, summarize later</h2>
+<p>A summary is what the author said. A reaction is what you think. A tool can write the summary. Only you can write the reaction. Reacting first also keeps you from copying the book.</p>
+<p>It doesn't have to be complete. A question, a counterexample or an old memory will do. The point is to tell your future self why you stopped at this line.</p>
+<h2>When you look back</h2>
+<p>After a few dozen articles, tags help you find the related ones. You don't need many tags, just enough to find things again.</p>
+</article>
+<script>if (location.search === '?dark') document.documentElement.classList.add('dark');</script>
+</body>
+</html>

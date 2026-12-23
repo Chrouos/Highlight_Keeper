@@ -122,10 +122,18 @@ node scripts/check.mjs --browser
 重拍文件截圖：
 
 ```sh
-node scripts/screenshots.mjs
+node scripts/screenshots.mjs      # 中文，存到 docs/images/
+node scripts/screenshots.mjs en   # 英文，存到 docs/images/en/
 ```
 
-這個命令把擴充功能裝進獨立的 Chrome，用示範資料拍攝六張 1280×800 的圖，存到 `docs/images/`。它不會讀取你平常使用的 Chrome。
+重做介紹影片（需要 ffmpeg）：
+
+```sh
+node scripts/video.mjs zh
+node scripts/video.mjs en
+```
+
+這些命令把擴充功能裝進獨立的 Chrome，用示範資料操作真實介面，不會讀取你平常使用的 Chrome。截圖是六張 1280×800 的圖。影片是 1920×1080，存到 `docs/video/`，配樂由程式產生。
 
 瀏覽器測試頁使用真實的 DOM 與 CSS，擴充功能 API 則是模擬的。網站相容性與 GitHub 連線仍需在實際環境確認。
 
@@ -139,7 +147,8 @@ node scripts/screenshots.mjs
 | `manager.*`、`tag-organizer.js` | 收藏總覽、標籤與匯入匯出 |
 | `auto-sync.js`、`share-link.js`、`parsers.js` | 同步、GitHub API、分享與資料解析 |
 | `test/`、`work/verification/` | 回歸與瀏覽器檢查 |
-| `scripts/` | 檢查與截圖命令 |
+| `_locales/` | 商店摘要與快捷鍵說明的中英文 |
+| `scripts/` | 檢查、截圖與影片命令 |
 
 ## 其他文件
 

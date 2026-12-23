@@ -1,0 +1,176 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Highlight Keeper video stage</title>
+<style>
+* { box-sizing: border-box; margin: 0; }
+body { width: 1920px; height: 1080px; overflow: hidden; background: #f6f7f9; color: #24262b; font-family: system-ui, "PingFang TC", "Noto Sans TC", sans-serif; -webkit-font-smoothing: antialiased; }
+body > * { position: absolute; }
+#night { inset: 0; background: #131418; }
+.card { inset: 0; display: grid; place-content: center; justify-items: center; text-align: center; }
+.big { font-size: 104px; line-height: 1.42; font-weight: 600; letter-spacing: -.01em; }
+.big.long { font-size: 92px; }
+.sub { margin-top: 34px; font-size: 40px; line-height: 1.6; color: #616773; }
+.logo { width: 190px; height: 190px; }
+.name { margin-top: 18px; font-size: 100px; font-weight: 650; letter-spacing: -.025em; }
+#caption { left: 0; right: 0; top: 46px; line-height: 100px; text-align: center; font-size: 56px; font-weight: 600; letter-spacing: -.005em; white-space: nowrap; }
+/* The same mark the extension draws: pale colour, dashed underline. */
+mark { color: color-mix(in srgb, #24262b calc(var(--p) * 100%), currentColor); padding: .02em .08em; background: linear-gradient(var(--c), var(--c)) no-repeat 0 60% / calc(var(--p) * 100%) 82%; position: relative; }
+mark::after { content: ""; position: absolute; left: .08em; bottom: .06em; width: calc(var(--p) * (100% - .16em)); border-bottom: .045em dashed #24262b66; }
+#window { left: 272px; top: 172px; width: 1376px; height: 860px; border-radius: 18px; overflow: hidden; background: #fff; box-shadow: 0 0 0 1px #24262b14, 0 40px 90px -30px #2a355a59, 0 12px 30px -14px #2a355a2e; }
+#camera { position: absolute; width: 1280px; height: 800px; transform-origin: 0 0; }
+#camera img { position: absolute; left: 0; top: 0; }
+#cursor, #ring { position: absolute; left: 0; top: 0; }
+#ring { width: 44px; height: 44px; margin: -22px; border-radius: 50%; background: #365fc3; }
+</style>
+<div id="night"></div>
+<div id="hook" class="card"><div class="big"></div></div>
+<div id="title" class="card"><img class="logo" src="/Icon/Icon.png"><div class="name">Highlight Keeper</div><div class="sub"></div></div>
+<div id="caption"></div>
+<div id="window"><div id="camera">
+  <img id="under"><img id="over"><img id="side" style="left:880px">
+  <div id="ring"></div>
+  <svg id="cursor" width="26" height="34" viewBox="0 0 26 34"><path d="M3 2v23l5.6-5.2 3.7 8.8 4.3-1.8-3.7-8.6h7.6z" fill="#17181c" stroke="#fff" stroke-width="2" stroke-linejoin="round"/></svg>
+</div></div>
+<div id="privacy" class="card"><div class="big"></div><div class="sub"></div></div>
+<div id="end" class="card"><img class="logo" src="/Icon/Icon.png"><div class="name">Highlight Keeper</div><div class="sub"></div></div>
+<script>
+// [text] is the marked phrase. Every frame is a pure function of time, so frames can be drawn in any order.
+const COPY = {
+  zh: {
+    hook: '三個月前畫的重點，\n還記得[為什麼]嗎？', tagline: '把想法，[寫在原文旁邊]',
+    select: '選一段文字，[畫下來]', note: '想到什麼，[寫在旁邊]', margin: '下次打開，[想法都還在]',
+    desk: '整篇的想法，放上[閱讀工作桌]', ai: '抓不到脈絡？[讓 AI 帶你讀]', library: '畫過的重點，[一搜就到]', tags: '標籤太亂？[一次合併]',
+    privacy: '筆記留在[你的瀏覽器]', privacySub: '不用註冊。AI 和 GitHub 備份，要不要開由你決定。',
+    end: '到 Chrome 線上應用程式商店搜尋 [Highlight Keeper]',
+  },
+  en: {
+    hook: 'You highlighted this months ago.\nDo you remember [why]?', tagline: 'Keep your thoughts [beside the text]',
+    select: 'Select a line. [Highlight it.]', note: 'Write your thought [right there]', margin: 'Come back later. [It’s all still here.]',
+    desk: 'Bigger ideas go on the [reading desk]', ai: 'Lost the thread? [Let AI guide you.]', library: 'Search [everything you’ve marked]', tags: 'Messy tags? [Merge them at once.]',
+    privacy: 'Your notes stay in [your browser]', privacySub: 'No account. AI and GitHub backup are off until you choose them.',
+    end: 'Find [Highlight Keeper] in the Chrome Web Store',
+  },
+};
+const COLORS = { yellow: '#fff0a3', blue: '#cfe4fb', purple: '#e2d4f8', green: '#d0edd4' };
+const $ = (selector) => document.querySelector(selector);
+const lang = new URLSearchParams(location.search).get('lang'), copy = COPY[lang];
+document.documentElement.lang = lang === 'zh' ? 'zh-Hant' : 'en';
+const clamp = (x) => Math.min(1, Math.max(0, x));
+const out = (x) => 1 - (1 - clamp(x)) ** 4;
+const inOut = (x) => { x = clamp(x); return x < .5 ? 4 * x ** 3 : 1 - (-2 * x + 2) ** 3 / 2; };
+const span = (t, from, ms) => (t - from) / ms;
+const fill = (element, text, color) => {
+  element.replaceChildren(...text.split(/(\[.*?\]|\n)/).filter(Boolean).map((part) => {
+    if (part === '\n') return document.createElement('br');
+    const node = document.createElement(part[0] === '[' ? 'mark' : 'span');
+    node.textContent = part.replace(/^\[|\]$/g, ''); node.style.setProperty('--c', COLORS[color]); return node;
+  }));
+};
+const sweep = (element, p) => element.querySelector('mark')?.style.setProperty('--p', p);
+fill($('#hook .big'), copy.hook, 'yellow'); fill($('#title .sub'), copy.tagline, 'yellow');
+fill($('#privacy .big'), copy.privacy, 'green'); $('#privacy .sub').textContent = copy.privacySub; fill($('#end .sub'), copy.end, 'yellow');
+if (lang === 'en') $('#hook .big').classList.add('long');
+
+let clips, scenes = [], captions = [], total, T;
+// Same easing as the recorder, so the pointer stays on the text it selects.
+const quad = (x) => x < .5 ? 2 * x * x : 1 - (-2 * x + 2) ** 2 / 2;
+const cursorAt = (clip, t) => {
+  const keys = clip.cursor; let i = keys.length - 1;
+  while (i > 0 && keys[i].t > t) i--;
+  const a = keys[i], b = keys[i + 1] || a, p = b.t > a.t ? quad((t - a.t) / (b.t - a.t)) : 0;
+  return { x: a.x + (b.x - a.x) * p, y: a.y + (b.y - a.y) * p };
+};
+const frameAt = (clip, t) => { let file = clip.frames[0].file; for (const frame of clip.frames) { if (frame.t > t) break; file = frame.file; } return file; };
+const cameraAt = (keys, t) => {
+  let view = keys[0].slice(1);
+  for (const [at, ...next] of keys.slice(1)) { const p = inOut(span(t, at, 1100)); if (p > 0) view = view.map((v, i) => v + (next[i] - v) * p); }
+  return view;
+};
+
+async function setup() {
+  clips = await (await fetch('/frames/clips.json')).json();
+  const { write, desk, panel } = clips;
+  const point = (clip, index) => cursorAt(clip, clip.clicks[index]);
+  const drag = [0, 900].map((ms) => cursorAt(write, write.clicks[0] + ms)), passage = { x: (drag[0].x + drag[1].x) / 2, y: drag[0].y }, box = point(write, 3), whole = [640, 400, 1];
+  T = { title: 3700, window: 7300 };
+  let at = T.window;
+  const add = (name, clip, camera, tail = 0, extra = {}) => { scenes.push({ name, clip, camera, from: at, to: at += clip.length + tail, ...extra }); };
+  add('write', write, [[0, ...whole], [500, passage.x, passage.y + 60, 1.55], [write.marks.note, box.x, box.y - 30, 1.5], [write.marks.save + 100, ...whole]], 200);
+  add('margin', clips.margin, [[0, ...whole]]);
+  add('desk', desk, [[0, ...whole], [1250, 330, 270, 1.4], [desk.marks.list - 200, ...whole]]);
+  add('panel', { ...panel, still: clips.article.frames[0].file }, [[0, ...whole], [900, 860, 420, 1.28]], 200, { side: true });
+  add('library', clips.library, [[0, 640, 400, 1.06], [300, 640, 360, 1.24]], 300, { dark: true });
+  add('tags', clips.tags, [[0, 640, 360, 1.24]], 200, { dark: true });
+  T.privacy = at; T.end = at + 4000; total = T.end + 4700;
+  const scene = (name) => scenes.find((s) => s.name === name);
+  const list = [['select', T.window + 250, 'yellow'], ['note', T.window + write.marks.note - 150, 'blue'], ['margin', scene('margin').from, 'purple'], ['desk', scene('desk').from, 'green'], ['ai', scene('panel').from, 'blue'], ['library', scene('library').from, 'yellow'], ['tags', scene('tags').from, 'green']];
+  captions = list.map(([key, from, color], i) => ({ key, from, color, to: list[i + 1]?.[1] ?? T.privacy }));
+  await document.fonts.ready;
+  // What the soundtrack needs to know.
+  return { total, title: T.title, end: T.end,
+    sweeps: [1500, T.title + 1300, ...captions.map((c) => c.from + 450), T.privacy + 600, T.end + 1000],
+    clicks: scenes.flatMap((s) => s.clip.clicks.map((t) => s.from + t)),
+    keys: scenes.flatMap((s) => s.clip.typed?.map((t) => s.from + t) ?? []) };
+}
+
+const show = (element, src) => { if (element.dataset.src === src) return; element.dataset.src = src; element.src = '/frames/' + src; return element.decode(); };
+let captionKey;
+async function render(t) {
+  // Opening question: everything except the marked word fades, as it does in memory.
+  const hook = $('#hook');
+  hook.style.opacity = t < T.title ? 1 - clamp(span(t, T.title - 350, 350)) : 0;
+  hook.querySelectorAll('span').forEach((part, i) => { const p = out(span(t, 150 + i * 160, 800)); part.style.opacity = p * (1 - .88 * inOut(span(t, 2350, 700))); });
+  hook.querySelector('mark').style.opacity = out(span(t, 400, 800)); sweep(hook, inOut(span(t, 1500, 500)));
+
+  for (const [id, from, to] of [['title', T.title, T.window - 50], ['privacy', T.privacy + 100, T.end], ['end', T.end, Infinity]]) {
+    const element = $('#' + id), leave = inOut(span(t, to - 400, 400));
+    element.style.opacity = t < from ? 0 : 1 - leave;
+    [...element.children].forEach((child, i) => { const p = out(span(t, from + i * 200, 900)); child.style.opacity = p; child.style.transform = `translateY(${(1 - p) * 36 - leave * 24}px)` + (child.className === 'logo' ? ` rotate(${(1 - p) * -14}deg)` : ''); });
+    sweep(element, inOut(span(t, from + (id === 'privacy' ? 500 : id === 'end' ? 1000 : 1300), 550)));
+  }
+
+  const dark = scenes.filter((s) => s.dark), night = inOut(span(t, dark[0].from - 200, 500)) * (1 - inOut(span(t, T.privacy - 150, 500)));
+  $('#night').style.opacity = night;
+
+  const caption = $('#caption'), current = captions.find((c) => t >= c.from && t < c.to);
+  caption.style.opacity = 0;
+  if (current) {
+    if (captionKey !== current.key) { captionKey = current.key; fill(caption, copy[current.key], current.color); }
+    const enter = out(span(t, current.from + 80, 600)), leave = clamp(span(t, current.to - 200, 200));
+    caption.style.opacity = enter * (1 - leave); caption.style.transform = `translateY(${(1 - enter) * 22 - leave * 10}px)`;
+    caption.style.color = night > .5 ? '#eceef3' : '#24262b';
+    sweep(caption, inOut(span(t, current.from + 450, 500)));
+  }
+
+  const frame = $('#window'), rise = out(span(t, T.window, 1000)), drop = inOut(span(t, T.privacy - 250, 500));
+  frame.style.visibility = t >= T.window && drop < 1 ? 'visible' : 'hidden';
+  if (frame.style.visibility === 'hidden') return;
+  frame.style.opacity = Math.min(1, rise * 1.4) * (1 - drop);
+  frame.style.transform = `translateY(${(1 - rise) * 160 + drop * 60}px) scale(${.96 + rise * .04 - drop * .03})`;
+  const index = scenes.findIndex((s) => t < s.to), scene = scenes[index < 0 ? scenes.length - 1 : index], before = scenes[scenes.indexOf(scene) - 1];
+  const local = Math.min(t - scene.from, scene.clip.length), blend = before ? inOut(span(t, scene.from, 380)) : 1;
+  const waiting = [show($('#over'), scene.side ? scene.clip.still : frameAt(scene.clip, local))];
+  $('#over').style.cssText = `width:${scene.side ? 880 : 1280}px;height:800px;opacity:${blend}`;
+  $('#under').style.cssText = `width:1280px;height:800px;opacity:${blend < 1 && !before.side ? 1 : 0}`;
+  if (blend < 1 && !before.side) waiting.push(show($('#under'), frameAt(before.clip, before.clip.length)));
+  const side = $('#side'), slide = scene.side ? out(span(t, scene.from + 350, 750)) : 0;
+  side.style.opacity = scene.side ? 1 : 0;
+  if (scene.side) { waiting.push(show(side, frameAt(scene.clip, local))); side.style.width = '400px'; side.style.height = '800px'; side.style.transform = `translateX(${(1 - slide) * 400}px)`; }
+  frame.style.outline = `2px solid rgb(255 255 255 / ${.14 * night})`;
+  frame.style.background = scene.dark ? '#1c1d21' : '#fff';
+
+  // Cut between framings during a cross-fade by easing from the previous camera.
+  let view = cameraAt(scene.camera, t - scene.from);
+  if (before && blend < 1) { const last = cameraAt(before.camera, 1e9); view = view.map((v, i) => last[i] + (v - last[i]) * blend); }
+  const [cx, cy, zoom] = view, scale = 1.075 * zoom;
+  const x = Math.min(0, Math.max(1376 - 1280 * scale, 688 - cx * scale)), y = Math.min(0, Math.max(860 - 800 * scale, 430 - cy * scale));
+  $('#camera').style.transform = `translate(${x}px, ${y}px) scale(${scale})`;
+
+  const at = cursorAt(scene.clip, local), offset = scene.side ? 880 : 0, press = scene.clip.clicks.findLast((c) => local >= c);
+  const visible = blend * (scene.side ? slide : 1), tap = press === undefined ? 1 : clamp((local - press) / 420);
+  $('#cursor').style.cssText = `opacity:${visible};transform:translate(${at.x + offset - 3}px, ${at.y - 2}px) scale(${1.05 - .14 * (1 - tap)})`;
+  $('#ring').style.cssText = `opacity:${.3 * (1 - tap) * visible};transform:translate(${at.x + offset}px, ${at.y}px) scale(${.3 + out(tap)})`;
+  await Promise.all(waiting);
+}
+window.stage = { setup, render };
+</script>
