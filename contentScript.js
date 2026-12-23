@@ -103,7 +103,8 @@ const getDefaultCategories = () => [
   { name: t("cat.cons"), color: "#ffe6cc" },
   { name: t("cat.conclusion"), color: "#fff5b8" },
 ];
-const DEFAULT_GEMINI_MODEL = "gemini-2.0-flash";
+const DEFAULT_OPENAI_MODEL = window.HkAiModels.defaults.openaiModel;
+const DEFAULT_GEMINI_MODEL = window.HkAiModels.defaults.geminiModel;
 let colorPalette = [...DEFAULT_PALETTE];
 let currentColor = DEFAULT_COLOR;
 let floatingButton = null;
@@ -139,7 +140,7 @@ let tooltipHighlight = null;
 let aiSettings = {
   provider: "chatgpt",
   openaiKey: "",
-  openaiModel: "gpt-4o-mini",
+  openaiModel: DEFAULT_OPENAI_MODEL,
   geminiKey: "",
   geminiModel: DEFAULT_GEMINI_MODEL,
   prompt: DEFAULT_AI_PROMPT,
@@ -168,10 +169,10 @@ const callGoogleTranslate = async (text, targetLang) => {
   return { translated, detected };
 };
 
-const LANG_NAMES = new Intl.DisplayNames(["zh-Hant"], { type: "language" });
 const langLabel = (code) => {
   try {
-    return LANG_NAMES.of(code) || code;
+    const locale = HkI18n?.getLang() === "en" ? "en" : "zh-Hant";
+    return new Intl.DisplayNames([locale], { type: "language" }).of(code) || code;
   } catch {
     return code;
   }
@@ -263,9 +264,13 @@ const showTranslateCard = async (text, anchorRect, highlightEl = null) => {
     if (!highlightEl) return;
     const highlightId = highlightEl.getAttribute(HIGHLIGHT_ATTR);
     if (!highlightId) return;
-    const existing = highlightEl.dataset.hkNote?.trim() ?? "";
-    const withoutOldTranslation = existing.replace(/\n?\n?\[翻譯\][^\n]*/g, "").trim();
-    const newNote = withoutOldTranslation ? `${withoutOldTranslation}\n\n[翻譯] ${translated}` : `[翻譯] ${translated}`;
+    // 編輯視窗開著時以欄位內容為準，才不會蓋掉還沒儲存的心得。
+    const draft = activeHighlightId === highlightId ? highlightMenuEls?.noteField?.value : undefined;
+    const existing = (draft ?? highlightEl.dataset.hkNote ?? "").trim();
+    const withoutOldTranslation = existing.replace(/\n?\n?\[(?:翻譯|Translation)\][^\n]*/g, "").trim();
+    // 譯文固定存成一行，換語言重翻時才能整段換掉。
+    const line = `${t("translate.noteMark")} ${translated.replace(/\s*\n\s*/g, " ")}`;
+    const newNote = withoutOldTranslation ? `${withoutOldTranslation}\n\n${line}` : line;
     const color = highlightEl.dataset.hkColor || highlightEl.style.backgroundColor || DEFAULT_COLOR;
     setHighlightMetadata(highlightEl, { color, note: newNote });
     if (highlightMenuEls?.noteField && activeHighlightId === highlightId) {
@@ -279,11 +284,14 @@ const showTranslateCard = async (text, anchorRect, highlightEl = null) => {
   };
 
   let lastTranslated = null;
+  let translateSeq = 0;
   const doTranslate = async (targetLang) => {
+    const seq = ++translateSeq;
     resultEl.textContent = t("translate.translating");
     resultEl.className = "hk-tc-result";
     try {
       const { translated, detected } = await callGoogleTranslate(text, targetLang);
+      if (seq !== translateSeq) return;
       detectedSpan.textContent = langLabel(detected);
       resultEl.textContent = translated;
       if (translated !== lastTranslated) {
@@ -291,6 +299,7 @@ const showTranslateCard = async (text, anchorRect, highlightEl = null) => {
         appendTranslationToNote(translated);
       }
     } catch (err) {
+      if (seq !== translateSeq) return;
       resultEl.textContent = err?.message || t("translate.errFallback");
       resultEl.className = "hk-tc-result hk-tc-error";
     }
@@ -652,7 +661,8 @@ const persistAISettings = async () => {
 const isLikelyProviderApiKey = (provider, value) => {
   const key = typeof value === "string" ? value.trim() : "";
   if (provider === "openai") return /^sk-/i.test(key);
-  if (provider === "gemini") return /^AIza/i.test(key);
+  // 2026 年 5 月起 Google AI Studio 發的金鑰是 AQ. 開頭。
+  if (provider === "gemini") return /^(AIza|AQ\.)/i.test(key);
   return false;
 };
 
@@ -679,6 +689,12 @@ const loadAISettings = async () => {
       };
     }
     let promptMigrated = false;
+    ["openaiModel", "geminiModel"].forEach((field) => {
+      const model = window.HkAiModels.resolve(field, aiSettings[field]);
+      if (model === aiSettings[field]) return;
+      aiSettings[field] = model;
+      promptMigrated = true;
+    });
     if (
       (aiSettings.provider === "openai" && !isLikelyProviderApiKey("openai", aiSettings.openaiKey)) ||
       (aiSettings.provider === "gemini" && !isLikelyProviderApiKey("gemini", aiSettings.geminiKey))
@@ -1425,9 +1441,9 @@ const applyAutoHighlightTasksBatch = async (tasks, usePreview, targetPageKey = p
 const callOpenAI = async (key, prompt, options = {}) => {
   const systemPrompt =
     options.systemPrompt ||
-    "You are a note-taking assistant who produces concise, easy-to-read study notes in Traditional Chinese.";
+    "You are a note-taking assistant who produces concise, easy-to-read study notes. Write in the language the user asks for.";
   const payload = {
-    model: aiSettings.openaiModel || "gpt-4o-mini",
+    model: aiSettings.openaiModel || DEFAULT_OPENAI_MODEL,
     messages: [
       {
         role: "system",
@@ -1435,7 +1451,6 @@ const callOpenAI = async (key, prompt, options = {}) => {
       },
       { role: "user", content: prompt },
     ],
-    temperature: 0.4,
   };
   if (options.jsonMode) {
     payload.response_format = { type: "json_object" };
@@ -1482,13 +1497,12 @@ const callGemini = async (key, prompt, options = {}) => {
     };
   }
   const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1/models/${model}:generateContent?key=${encodeURIComponent(
-      key
-    )}`,
+    `https://generativelanguage.googleapis.com/v1/models/${model}:generateContent`,
     {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
+        "x-goog-api-key": key,
       },
       body: JSON.stringify(payload),
     }
@@ -1530,6 +1544,7 @@ const saveGeneratedNote = async (pageUrl, notePayload) => {
     return merged;
   } catch (error) {
     console.debug("儲存筆記失敗", error);
+    reportHighlightWriteError(error);
   }
 };
 
@@ -2159,12 +2174,13 @@ const handleSaveNote = async () => {
 
 const handleDeleteHighlight = async () => {
   if (!activeHighlight || !activeHighlightId) return;
-  const elementToRemove = activeHighlight;
   const idToRemove = activeHighlightId;
+  const source = pageKey;
   closeHighlightMenu();
-  unwrapHighlightElement(elementToRemove);
   try {
-    await deleteHighlightEntry(idToRemove);
+    await deleteHighlightEntry(idToRemove, source);
+    // 跨段落的劃線有好幾個標記，要一起移除。
+    if (source === pageKey) document.querySelectorAll(`[${HIGHLIGHT_ATTR}="${CSS.escape(idToRemove)}"]`).forEach(unwrapHighlightElement);
   } catch (error) {
     console.debug("刪除 highlight 失敗", error);
   }
@@ -2292,6 +2308,14 @@ const ensureHighlightMenu = () => {
   document.body.appendChild(container);
   return container;
 };
+
+// 這些元件只建立一次；語言改變時丟掉，下次使用再以新語言建立。
+HkI18n?.onLangChange?.(() => {
+  hideFloatingButton();
+  closeHighlightMenu();
+  [floatingButton, highlightMenu, floatingTranslateCard].forEach((element) => element?.remove());
+  floatingButton = highlightMenu = highlightMenuEls = floatingTranslateCard = null;
+});
 
 const positionHighlightMenu = (highlightEl) => {
   const menu = ensureHighlightMenu();
@@ -4250,7 +4274,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         sendResponse({ success: true, data: payload });
       } catch (error) {
         console.debug("取得標註資料失敗", error);
-        sendResponse({ success: false, error: error?.message || "無法取得標註資料" });
+        sendResponse({ success: false, error: error?.message || t("sidebar.extractError") });
       }
     })();
     return true;
@@ -4515,7 +4539,6 @@ const startFragmentShareImport = (payload) => {
       const res = await applySharedPayload(payload, { overwrite, source });
       synchronizeCurrentLocation();
       if (source !== pageKey) { bar.remove(); return; }
-      if (source !== pageKey) { bar.remove(); return; }
       msg.textContent = t("share.done", {
         count: res.highlight?.appliedCount || 0,
       });
@@ -4582,6 +4605,7 @@ const startRawShareImport = (page) => {
       "hkGeneratedNotes",
       MINDMAP_STORAGE_KEY,
       "hkPersonalNotes",
+      "hkReadingDesks",
     ]);
     const existingEntries = Array.isArray(cur[url]) ? cur[url] : [];
     let entries;
@@ -4642,6 +4666,11 @@ const startRawShareImport = (page) => {
       [MINDMAP_STORAGE_KEY]: mapsAll,
       hkPersonalNotes: personalNotesAll,
     });
+    // 便條與釘選批註也在分享檔裡；併入時保留自己已有的工作桌。
+    if (page.readingDesk && (mode !== "merge" || !cur.hkReadingDesks?.[url]?.cards?.length)) {
+      const saved = await chrome.runtime.sendMessage({ type: "HK_DESK_BATCH", operations: [{ pageKey: url, value: page.readingDesk }] });
+      if (!saved?.success) throw new Error(saved?.error || t("storage.saveFailed"));
+    }
     return entries.length;
   };
 

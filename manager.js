@@ -1070,12 +1070,15 @@ const deleteHighlightEntry = async (url, entry, index) => {
     ? entries.filter((item) => item?.id !== entry.id)
     : entries.filter((_, i) => i !== index);
   if (next.length === entries.length) return false;
-  if (next.length === 0) {
-    // 刪到最後一筆 → 整頁清掉（含 meta/摘要/心智圖），不留 0 筆空頁
-    await deletePage(url);
+  if (entry?.id) {
+    // 與閱讀頁共用同一個寫入佇列，對應的釘選批註也會一起移除。
+    const result = await chrome.runtime.sendMessage({ type: "HK_DELETE_PAGE_HIGHLIGHTS", pageKey: url, ids: [entry.id] });
+    if (!result?.success) throw new Error(result?.error || t("manager.statusDeleteFail"));
   } else {
     await chrome.storage.local.set({ [url]: next });
   }
+  // 頁面完全沒有內容才整頁清掉；摘要、筆記和便條不能跟著最後一筆劃線消失。
+  if (!next.length && !window.HkParsers.pageHasContent(await chrome.storage.local.get(null), url)) await deletePage(url);
   return true;
 };
 

@@ -933,6 +933,7 @@
     bulkPageHasContent,
     exportNote,
     collectBackupPages,
+    pageHasContent,
     pagesToStorageUpdates,
     cleanStoredData,
     pageToMarkdown,

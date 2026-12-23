@@ -78,7 +78,7 @@
 
   const describeGithubError = (status, errorText) => {
     const raw = (errorText || "").trim();
-    if (/^</.test(raw)) return `GitHub 回應異常（HTTP ${status || 400}）`;
+    if (/^</.test(raw)) return `GitHub returned an unexpected response (HTTP ${status || 400})`;
     try {
       const json = JSON.parse(raw);
       const parts = [];
@@ -91,7 +91,7 @@
         if (detail) parts.push(detail);
       }
       if (parts.length) {
-        return `${parts.join(" — ")}${status ? `（${status}）` : ""}`;
+        return `${parts.join(" — ")}${status ? ` (${status})` : ""}`;
       }
     } catch (_e) {
       /* 非 JSON */

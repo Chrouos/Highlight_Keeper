@@ -6,7 +6,7 @@ const page='https://example.com/a',other='https://example.com/b';
 const db={hkLang:'en',__hk_page_meta__:{[page]:{title:'First page',tags:['design']},[other]:{title:'Second page',tags:['reading']}},
  [page]:[{id:'1',text:'A passage',note:'A thought',color:'#fff5b8',url:page,createdAt:2},{id:'3',text:'Another passage',note:'',color:'#dfeefc',url:page,createdAt:2}],[other]:[{id:'2',text:'Another',note:'',color:'#dfeefc',url:other,createdAt:1}]};
 const event={addListener(){}};
-window.chrome={storage:{local:{get:async k=>k==null?structuredClone(db):Object.fromEntries([].concat(k).filter(x=>x in db).map(x=>[x,structuredClone(db[x])])),set:async o=>{Object.assign(db,o)},remove:async()=>{}},onChanged:event},runtime:{onMessage:event,sendMessage:async()=>({success:true})},tabs:{create:async()=>{}}};
+window.chrome={storage:{local:{get:async k=>k==null?structuredClone(db):Object.fromEntries([].concat(k).filter(x=>x in db).map(x=>[x,structuredClone(db[x])])),set:async o=>{Object.assign(db,o)},remove:async()=>{}},onChanged:event},runtime:{onMessage:event,sendMessage:async m=>{if(m.type==='HK_DELETE_PAGE_HIGHLIGHTS')db[m.pageKey]=db[m.pageKey].filter(entry=>!m.ids.includes(entry.id));return {success:true};}},tabs:{create:async()=>{}}};
 window.copied=[];Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{copied.push(text)}}});
 <\/script>`;
 const output=document.getElementById('results');let checks=0;

@@ -511,6 +511,7 @@
       "translate.translating": "翻譯中…",
       "translate.errRequest": "翻譯請求失敗 ({status})",
       "translate.errFallback": "翻譯失敗",
+      "translate.noteMark": "[翻譯]",
 
       // ── in-page panel (contentScript) ────────────────────
       "panel.clearPage": "只清除頁面標記",
@@ -1094,6 +1095,7 @@
       "translate.translating": "Translating…",
       "translate.errRequest": "Translation request failed ({status})",
       "translate.errFallback": "Translation failed",
+      "translate.noteMark": "[Translation]",
 
       // ── in-page panel ────────────────────────────────────
       "panel.clearPage": "Clear marks only",
@@ -1255,8 +1257,8 @@
         if (area !== "local" || !changes[STORAGE_KEY]) return;
         const newLang = changes[STORAGE_KEY].newValue;
         if (SUPPORTED.includes(newLang) && newLang !== currentLang) {
+          // 這段也在一般網頁執行，網站自己可能有 data-i18n；畫面由擴充功能頁面自行更新。
           currentLang = newLang;
-          applyDOMTranslations();
           notify();
         }
       });

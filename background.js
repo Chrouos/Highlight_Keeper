@@ -43,7 +43,6 @@ chrome.commands.onCommand.addListener((command, tab) => {
   if (type) chrome.tabs.sendMessage(tab.id, { type }).catch(() => {});
 });
 
-// 頁面工具面板的「開啟閱讀導覽」按鈕。
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   // 同步操作只接受擴充功能自己的頁面（筆記總覽），網頁上的內容腳本不能觸發。
   const fromExtensionPage = sender.url?.startsWith(chrome.runtime.getURL(""));

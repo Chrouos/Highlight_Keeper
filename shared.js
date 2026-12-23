@@ -77,5 +77,9 @@
     const {hkDomainPolicy}=await chrome.storage.local.get('hkDomainPolicy');
     await chrome.storage.local.set({hkDomainPolicy:withSite(hkDomainPolicy,hostname,enabled)});
   };
+  // 使用者沒改過、但供應商已停用（或即將停用）的舊預設型號，自動換成新的。
+  const AI_MODELS={openaiModel:'gpt-6-luna',geminiModel:'gemini-3.6-flash'};
+  const RETIRED_MODELS={'gpt-4o-mini':'gpt-6-luna','gemini-2.0-flash':'gemini-3.6-flash'};
+  root.HkAiModels={defaults:AI_MODELS,resolve:(field,value)=>RETIRED_MODELS[value]||value||AI_MODELS[field]};
   root.HkDomainPolicy={normalizeDomain,parseDomains,domainAllowed,siteDomain,withSite,saveSite};
 })(typeof window !== "undefined" ? window : globalThis);

@@ -45,8 +45,9 @@
   };
   const load = async () => {
     const { hkAISettings = {} } = await chrome.storage.local.get("hkAISettings");
-    const defaults = { provider: "chatgpt", openaiModel: "gpt-4o-mini", geminiModel: "gemini-2.0-flash" };
+    const defaults = { provider: "chatgpt" };
     fields.forEach((name) => { input(name).value = hkAISettings[name] ?? defaults[name] ?? ""; });
+    ["openaiModel", "geminiModel"].forEach((name) => { input(name).value = root.HkAiModels.resolve(name, hkAISettings[name]); });
     checks.forEach((name) => { input(name).checked = hkAISettings[name] ?? (name === "usePreview"); });
     categories = Array.isArray(hkAISettings.categories) ? hkAISettings.categories.map((category) => ({ ...category })) : defaultCategories();
     categoriesTouched = false;
