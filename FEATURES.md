@@ -1,6 +1,6 @@
 # Highlight Keeper 功能總清單
 
-對應版本 1.8.3。操作步驟見 [README](README.md)，版本差異見 [更新紀錄](CHANGELOG.md)。
+對應版本 1.8.4。操作步驟見 [README](README.md)，版本差異見 [更新紀錄](CHANGELOG.md)。
 
 ---
 

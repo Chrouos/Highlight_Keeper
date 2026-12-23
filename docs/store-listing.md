@@ -1,8 +1,8 @@
 # Chrome 線上應用程式商店上架資料
 
-適用版本：1.8.3。上傳檔案：`dist/Highlight-Keeper-1.8.3.zip`。
+適用版本：1.8.4。上傳檔案：`dist/Highlight-Keeper-1.8.4.zip`。
 
-簡短說明取自 `manifest.json` 的 `description`，後台無法直接修改。
+簡短說明取自 `_locales/zh_TW/messages.json` 與 `_locales/en/messages.json` 的 `description`，後台無法直接修改。上傳檔要包含 `_locales` 資料夾，後台才會出現「英文」與「中文（台灣）」兩種語言，再切換語言分別填寫說明、截圖與影片。其他語言的使用者會看到英文。
 
 ## 詳細說明（繁體中文）
 
@@ -49,6 +49,51 @@ Highlight Keeper 讓你直接在網頁上劃線、寫心得。下次打開同一
 需要 Chrome 123 以上版本。更新後，請重新整理已開啟的網頁。
 ```
 
+## 詳細說明（英文）
+
+```text
+Highlight Keeper lets you highlight any web page and write your thoughts right there. Open the same article again, and your highlights and notes are still where you left them.
+
+WRITE NOTES BESIDE THE TEXT
+• Select text to highlight it, and sort highlights by color
+• Hover over a highlight to see your note next to it
+• See notes as cards in the margin, linked to the original passage
+• Hide every note at once when you just want to read
+
+READING DESK
+• Add free notes for thoughts about the whole article
+• Pin, drag and collapse cards
+• Search the page's highlights and jump back to the passage
+• Undo a deletion
+
+AI GUIDE (OPTIONAL)
+• Copy a ready-made prompt into ChatGPT or Gemini, then paste the reply back
+• Read the article's context, reading map, terms and key points in the side panel
+• Or use your own OpenAI or Gemini API key
+
+LIBRARY AND TAGS
+• Search titles, URLs, highlights, notes and tags across every saved article
+• Find duplicate tags, then merge, rename or delete them, with undo
+• Dark mode included
+
+BACKUP AND SYNC
+• Export and import JSON backups
+• Sync to your own GitHub repository if you want to. It is off by default
+
+PRIVACY
+• No account needed
+• Notes are stored only in your browser by default
+• Data is sent only when you use translation, AI, share links or GitHub backup
+• Turn highlighting off for specific sites
+
+SHORTCUTS (use Command on a Mac)
+• Ctrl+Shift+H: highlight
+• Ctrl+Shift+K: open the reading desk
+• Ctrl+Shift+Y: open the side panel
+
+The interface is available in English and Traditional Chinese. Requires Chrome 123 or later. After an update, refresh any pages you already have open.
+```
+
 ## 螢幕截圖
 
 商店最多放 5 張，依下列順序上傳。都是 1280×800，沒有透明通道。
@@ -59,7 +104,16 @@ Highlight Keeper 讓你直接在網頁上劃線、寫心得。下次打開同一
 4. `docs/images/library.png`：收藏總覽
 5. `docs/images/tags.png`：標籤整理
 
+英文版使用 `docs/images/en/` 裡的同名檔案。
+
 `hover-note.png` 與第 1 張的內容相近，因此不放。
+
+## 介紹影片
+
+- 中文：`docs/video/highlight-keeper-zh.mp4`
+- 英文：`docs/video/highlight-keeper-en.mp4`
+
+商店只接受 YouTube 網址。先把影片上傳到 YouTube，再把網址填入對應語言的「宣傳影片」。
 
 ## 隱私權分頁
 

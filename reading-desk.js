@@ -601,8 +601,10 @@
       mutationVersion++;desk=M.patch(desk,{type:'upsert',card});createCard(card);renderTray();
     }finally{pending--;updateRetry();}
   };
+  // crypto.randomUUID is missing on http pages; getRandomValues works everywhere.
+  const randomId = () => Array.from(crypto.getRandomValues(new Uint8Array(16)),byte=>byte.toString(16).padStart(2,'0')).join('');
   const addNote = () => {
-    const card={id:'note:'+crypto.randomUUID(),type:'note',text:'',...geometry(desk.cards.length)};
+    const card={id:'note:'+randomId(),type:'note',text:'',...geometry(desk.cards.length)};
     patch(key,{type:'upsert',card});const node=createCard(desk.cards.find(c=>c.id===card.id));reflowCards(card.id);node.querySelector('textarea').focus();
   };
   const collapseAll = () => {flush();const cards=activeCards();const collapsed=cards.some(c=>!c.collapsed);for(const card of cards)patch(key,{type:'upsert',card:{...card,collapsed}});render();};

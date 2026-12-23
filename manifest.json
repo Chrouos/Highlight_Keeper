@@ -1,9 +1,10 @@
 {
   "manifest_version": 3,
+  "default_locale": "en",
   "name": "Highlight Keeper",
-  "version": "1.8.3",
+  "version": "1.8.4",
   "minimum_chrome_version": "123",
-  "description": "網頁畫重點神器。支援 AI 自動標記、摘要筆記、指引閱讀、翻譯附註，搭配顏色分類、標籤管理與跨頁搜尋，讓閱讀更有效率。",
+  "description": "__MSG_description__",
   "permissions": [
     "storage",
     "unlimitedStorage",
@@ -29,25 +30,25 @@
         "default": "Ctrl+Shift+H",
         "mac": "Command+Shift+H"
       },
-      "description": "畫重點（選取文字後按）"
+      "description": "__MSG_commandHighlight__"
     },
     "open-reading-guide": {
       "suggested_key": {
         "default": "Ctrl+Shift+Y",
         "mac": "Command+Shift+Y"
       },
-      "description": "開啟閱讀導覽側欄"
+      "description": "__MSG_commandGuide__"
     },
     "toggle-panel": {
       "suggested_key": {
         "default": "Ctrl+Shift+K",
         "mac": "Command+Shift+K"
       },
-      "description": "開啟閱讀工作桌"
+      "description": "__MSG_commandDesk__"
     }
   },
   "action": {
-    "default_title": "Highlight Keeper — 閱讀工作桌",
+    "default_title": "__MSG_actionTitle__",
     "default_icon": {
       "16": "Icon/16.png",
       "32": "Icon/32.png",

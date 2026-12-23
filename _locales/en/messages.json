@@ -1,0 +1,17 @@
+{
+  "description": {
+    "message": "Highlight any web page and keep your thoughts beside the text. AI guides, translation, color coding, tags and search."
+  },
+  "commandHighlight": {
+    "message": "Highlight the selected text"
+  },
+  "commandGuide": {
+    "message": "Open the reading guide side panel"
+  },
+  "commandDesk": {
+    "message": "Open the reading desk"
+  },
+  "actionTitle": {
+    "message": "Highlight Keeper — Reading desk"
+  }
+}
