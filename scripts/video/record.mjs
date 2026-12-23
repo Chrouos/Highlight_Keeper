@@ -1,13 +1,10 @@
-// Film the real extension as stop motion: every step is a sharp 2x capture placed on a clip timeline.
-// While an interface animation runs, Chrome plays it slowly so that each captured frame lands at the right moment.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { launch, root, wait } from '../demo/chrome.mjs';
 import { demo, page } from '../demo/content.mjs';
 
-const SLOW = 0.12;
+const CAPTURE_PLAYBACK_RATE = 0.12;
 
-// Two browsers film the two halves at the same time.
 export async function record(lang, folder) {
   mkdirSync(folder, { recursive: true });
   const parts = await Promise.all(['reading', 'collection'].map((part) => film(lang, folder, part)));
@@ -25,7 +22,6 @@ export async function film(lang, folder, part) {
   const { send, evaluate, openTab, closeTab, capture, store, openDesk, extensionPage, errors } = browser;
   const clips = {};
 
-  // One clip: frames, cursor path and named moments, all in milliseconds.
   const start = async (name, tab, from = { x: 1000, y: 700 }) => {
     const { session } = tab;
     const clip = clips[name] = { frames: [], cursor: [{ t: 0, ...from }], clicks: [], typed: [], marks: {}, length: 0 };
@@ -42,13 +38,12 @@ export async function film(lang, folder, part) {
       mark: (label) => { clip.marks[label] = t; },
       snap,
       hold: (ms) => { t += ms; clip.length = t; },
-      // Run an action and film the animation it starts.
       act: async (action, ms = 360) => {
-        await send('Animation.setPlaybackRate', { playbackRate: SLOW }, session);
+        await send('Animation.setPlaybackRate', { playbackRate: CAPTURE_PLAYBACK_RATE }, session);
         const base = t, started = performance.now();
         await action();
         for (;;) {
-          t = Math.round(base + (performance.now() - started) * SLOW);
+          t = Math.round(base + (performance.now() - started) * CAPTURE_PLAYBACK_RATE);
           if (t - base >= ms) break;
           await snap();
         }
@@ -73,7 +68,6 @@ export async function film(lang, folder, part) {
       release: () => mouse('mouseReleased', { button: 'left', clickCount: 1 }),
       click: (ms = 300) => api.act(async () => { await api.press(); await api.release(); }, ms),
       type: async (text, each = 70) => {
-        // Latin text is typed two letters per frame.
         for (const letter of text.match(/[\x20-\x7e]{1,2}|[^]/g)) {
           if (letter === '\n') { for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: type === 'keyDown' ? '\r' : undefined }, session); }
           else await send('Input.insertText', { text: letter }, session);
@@ -81,8 +75,7 @@ export async function film(lang, folder, part) {
         }
         clip.length = t;
       },
-      // Centre of the first visible element with this label or text, including closed shadow roots.
-      find: async (label) => {
+      centreOf: async (label) => {
         const { root: tree } = await send('DOM.getDocument', { depth: -1, pierce: true }, session);
         const hits = [];
         const walk = (node, parent) => {
@@ -95,12 +88,11 @@ export async function film(lang, folder, part) {
         for (const nodeId of hits) try {
           const [x1, y1, , , x3, y3] = (await send('DOM.getBoxModel', { nodeId }, session)).model.border;
           if (x3 - x1 > 2 && y3 > 0 && y1 < 800) return { x: (x1 + x3) / 2, y: (y1 + y3) / 2 };
-        } catch { /* not rendered */ }
+        } catch (error) { if (!error.message.includes('Could not compute box model')) throw error; }
         throw new Error(`${name}: cannot find "${label}"`);
       },
       box: (selector) => evaluate(session, `(() => { const b = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2, w: b.width, h: b.height }; })()`),
     };
-    clip.api = api;
     return api;
   };
 
@@ -110,7 +102,6 @@ export async function film(lang, folder, part) {
 
     let tab, c;
     if (part === 'reading') {
-    // 1. Select, highlight, write a thought.
     await store({ ...data.seed, [page]: [], hkColorPalette: ['#fff5b8', '#dfeefc', '#ece3fa', '#e2f3e4'] });
     tab = await openTab(page, { scale: 2 });
     c = await start('write', tab, { x: 900, y: 560 });
@@ -148,7 +139,6 @@ export async function film(lang, folder, part) {
     c.hold(1200);
     await closeTab(tab);
 
-    // 2. Come back later: all notes beside the text. 3. The reading desk.
     await store({ [page]: data.highlights });
     tab = await openTab(page, { scale: 2 });
     c = await start('margin', tab, { x: 1150, y: 640 });
@@ -163,19 +153,18 @@ export async function film(lang, folder, part) {
     c = await start('desk', tab, { x: 760, y: 560 });
     await openDesk(page); await wait(1500);
     await c.snap(); c.hold(500);
-    await c.move(await c.find(say('新增便條', 'New note')), 650);
+    await c.move(await c.centreOf(say('新增便條', 'New note')), 650);
     await c.click(350); c.hold(200);
     await c.type(data.freeNote, say(75, 32));
     c.hold(400);
     c.mark('list');
-    await c.move(await c.find(say('本頁劃線', 'Page highlights')), 700);
+    await c.move(await c.centreOf(say('本頁劃線', 'Page highlights')), 700);
     await c.click(350);
     c.hold(1700);
     await closeTab(tab);
 
     } else {
     await store(data.seed);
-    // 4. AI guide in the side panel. Headless Chrome has no side panel, so film both pages and join them later.
     await store({ ...data.guide, hkReadingDesks: {} , hkReadingPreferences: { mode: 'hover', fontSize: 14, width: 320 } });
     tab = await openTab(page, { width: 880, scale: 2 });
     c = await start('article', tab); await c.snap(); c.hold(100);
@@ -197,7 +186,6 @@ export async function film(lang, folder, part) {
     c.hold(1900);
     await closeTab(panel); await closeTab(tab);
 
-    // 5. Library search, then tag clean-up.
     tab = await openTab(extensionPage('manager.html'), { dark: true, scale: 2 });
     c = await start('library', tab, { x: 900, y: 620 });
     await c.snap(); c.hold(500);
@@ -220,7 +208,6 @@ export async function film(lang, folder, part) {
 
     }
     if (errors.length) throw new Error('The extension reported errors:\n' + errors.join('\n'));
-    for (const clip of Object.values(clips)) delete clip.api;
     return clips;
   } finally { await browser.close(); }
 }

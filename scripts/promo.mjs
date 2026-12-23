@@ -1,5 +1,3 @@
-// Draw the two store promo tiles, shared by every language.
-// Usage: node scripts/promo.mjs
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { launch, root } from './demo/chrome.mjs';

@@ -1,5 +1,4 @@
 // Retake the README and store screenshots (1280x800) with the real extension in a private Chrome.
-// Usage: node scripts/screenshots.mjs [zh|en] [output folder]
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { launch, root, wait } from './demo/chrome.mjs';

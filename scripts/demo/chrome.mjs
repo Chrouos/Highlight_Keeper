@@ -1,4 +1,3 @@
-// Private Chrome with the real extension, driven over the DevTools pipe. Shared by screenshots.mjs and video.mjs.
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
@@ -9,7 +8,6 @@ import { fileURLToPath } from 'node:url';
 export const root = fileURLToPath(new URL('../../', import.meta.url));
 export const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 
-// serve(request, response) answers every request to http://reading.example/.
 export async function launch({ serve, locale = 'zh-TW', extension = true }) {
   const chromePath = [process.env.CHROME_BIN, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'].filter(Boolean).find(existsSync);
   if (!chromePath) throw new Error('Chrome not found. Set CHROME_BIN to its executable path.');
@@ -19,8 +17,6 @@ export async function launch({ serve, locale = 'zh-TW', extension = true }) {
   const chrome = spawn(chromePath, [
     '--headless=new', '--remote-debugging-pipe', '--enable-unsafe-extension-debugging', '--no-first-run', '--no-default-browser-check',
     '--hide-scrollbars', `--lang=${locale}`, `--host-resolver-rules=MAP reading.example 127.0.0.1:${server.address().port}`,
-    // Real articles are served over https, where crypto.randomUUID and the clipboard are available.
-    '--unsafely-treat-insecure-origin-as-secure=http://reading.example',
     `--user-data-dir=${profile}`, '--window-size=1280,900', 'about:blank',
   ], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
 
@@ -74,9 +70,13 @@ export async function launch({ serve, locale = 'zh-TW', extension = true }) {
 
   try {
     const { id } = await send('Extensions.loadUnpacked', { path: root });
-    await wait(1200);
-    const { targetInfos } = await send('Target.getTargets');
-    const worker = await attach(targetInfos.find((target) => target.type === 'service_worker' && target.url.includes(id)).targetId);
+    let target;
+    for (let tries = 0; !target; tries++) {
+      if (tries > 40) throw new Error('The extension worker did not start.');
+      await wait(250);
+      target = (await send('Target.getTargets')).targetInfos.find(({ type, url }) => type === 'service_worker' && url.includes(id));
+    }
+    const worker = await attach(target.targetId);
     // The worker target can appear a moment before its extension APIs do.
     for (let tries = 0; !await evaluate(worker, `Boolean(globalThis.chrome?.storage) && typeof openReadingDesk === 'function'`).catch(() => false); tries++) {
       if (tries > 40) throw new Error('The extension did not start.');

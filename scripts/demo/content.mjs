@@ -1,4 +1,3 @@
-// Demo article, notes and library in both interface languages. Shared by screenshots.mjs and video.mjs.
 export const page = 'http://reading.example/margin-notes';
 export const colors = { yellow: '#fff5b8', blue: '#dfeefc', purple: '#ece3fa', green: '#e2f3e4' };
 const now = Date.now(), day = 864e5;

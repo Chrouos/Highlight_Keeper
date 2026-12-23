@@ -1,4 +1,3 @@
-// Make the introduction video (1920x1080, 30 fps) from the real extension. Needs Chrome and ffmpeg.
 // Usage: node scripts/video.mjs [zh|en] [output folder] [--frames=folder with an earlier recording] [--stills=1000,5000]
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -38,7 +37,7 @@ try {
     for (const t of stills.split(',')) await draw(first.session, Number(t), join(output, `${lang}-${t.padStart(6, '0')}.jpg`));
     console.log(JSON.stringify(first.cues));
   } else {
-    const count = Math.round(first.cues.total / 1000 * FPS), share = Math.ceil(count / WORKERS);
+    const count = Math.round(first.cues.totalMs / 1000 * FPS), share = Math.ceil(count / WORKERS);
     const tabs = [first]; while (tabs.length < WORKERS) tabs.push(await openStage());
     console.log(`${lang}: drawing ${count} frames`);
     await Promise.all(tabs.map(async ({ session }, worker) => {

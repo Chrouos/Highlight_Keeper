@@ -13,7 +13,6 @@ body > * { position: absolute; }
 .logo { width: 190px; height: 190px; }
 .name { margin-top: 18px; font-size: 100px; font-weight: 650; letter-spacing: -.025em; }
 #caption { left: 0; right: 0; top: 46px; line-height: 100px; text-align: center; font-size: 56px; font-weight: 600; letter-spacing: -.005em; white-space: nowrap; }
-/* The same mark the extension draws: pale colour, dashed underline. */
 mark { color: color-mix(in srgb, #24262b calc(var(--p) * 100%), currentColor); padding: .02em .08em; background: linear-gradient(var(--c), var(--c)) no-repeat 0 60% / calc(var(--p) * 100%) 82%; position: relative; }
 mark::after { content: ""; position: absolute; left: .08em; bottom: .06em; width: calc(var(--p) * (100% - .16em)); border-bottom: .045em dashed #24262b66; }
 #window { left: 272px; top: 172px; width: 1376px; height: 860px; border-radius: 18px; overflow: hidden; background: #fff; box-shadow: 0 0 0 1px #24262b14, 0 40px 90px -30px #2a355a59, 0 12px 30px -14px #2a355a2e; }
@@ -34,7 +33,6 @@ mark::after { content: ""; position: absolute; left: .08em; bottom: .06em; width
 <div id="privacy" class="card"><div class="big"></div><div class="sub"></div></div>
 <div id="end" class="card"><img class="logo" src="/Icon/Icon.png"><div class="name">Highlight Keeper</div><div class="sub"></div></div>
 <script>
-// [text] is the marked phrase. Every frame is a pure function of time, so frames can be drawn in any order.
 const COPY = {
   zh: {
     hook: '三個月前畫的重點，\n還記得[為什麼]嗎？', tagline: '把想法，[寫在原文旁邊]',
@@ -72,7 +70,6 @@ fill($('#privacy .big'), copy.privacy, 'green'); $('#privacy .sub').textContent 
 if (lang === 'en') $('#hook .big').classList.add('long');
 
 let clips, scenes = [], captions = [], total, T;
-// Same easing as the recorder, so the pointer stays on the text it selects.
 const quad = (x) => x < .5 ? 2 * x * x : 1 - (-2 * x + 2) ** 2 / 2;
 const cursorAt = (clip, t) => {
   const keys = clip.cursor; let i = keys.length - 1;
@@ -106,17 +103,15 @@ async function setup() {
   const list = [['select', T.window + 250, 'yellow'], ['note', T.window + write.marks.note - 150, 'blue'], ['margin', scene('margin').from, 'purple'], ['desk', scene('desk').from, 'green'], ['ai', scene('panel').from, 'blue'], ['library', scene('library').from, 'yellow'], ['tags', scene('tags').from, 'green']];
   captions = list.map(([key, from, color], i) => ({ key, from, color, to: list[i + 1]?.[1] ?? T.privacy }));
   await document.fonts.ready;
-  // What the soundtrack needs to know.
-  return { total, title: T.title, end: T.end,
-    sweeps: [1500, T.title + 1300, ...captions.map((c) => c.from + 450), T.privacy + 600, T.end + 1000],
-    clicks: scenes.flatMap((s) => s.clip.clicks.map((t) => s.from + t)),
-    keys: scenes.flatMap((s) => s.clip.typed?.map((t) => s.from + t) ?? []) };
+  return { totalMs: total, titleMs: T.title, endMs: T.end,
+    sweepsMs: [1500, T.title + 1300, ...captions.map((c) => c.from + 450), T.privacy + 600, T.end + 1000],
+    clicksMs: scenes.flatMap((s) => s.clip.clicks.map((t) => s.from + t)),
+    keysMs: scenes.flatMap((s) => s.clip.typed?.map((t) => s.from + t) ?? []) };
 }
 
 const show = (element, src) => { if (element.dataset.src === src) return; element.dataset.src = src; element.src = '/frames/' + src; return element.decode(); };
 let captionKey;
 async function render(t) {
-  // Opening question: everything except the marked word fades, as it does in memory.
   const hook = $('#hook');
   hook.style.opacity = t < T.title ? 1 - clamp(span(t, T.title - 350, 350)) : 0;
   hook.querySelectorAll('span').forEach((part, i) => { const p = out(span(t, 150 + i * 160, 800)); part.style.opacity = p * (1 - .88 * inOut(span(t, 2350, 700))); });
@@ -159,7 +154,6 @@ async function render(t) {
   frame.style.outline = `2px solid rgb(255 255 255 / ${.14 * night})`;
   frame.style.background = scene.dark ? '#1c1d21' : '#fff';
 
-  // Cut between framings during a cross-fade by easing from the previous camera.
   let view = cameraAt(scene.camera, t - scene.from);
   if (before && blend < 1) { const last = cameraAt(before.camera, 1e9); view = view.map((v, i) => last[i] + (v - last[i]) * blend); }
   const [cx, cy, zoom] = view, scale = 1.075 * zoom;
