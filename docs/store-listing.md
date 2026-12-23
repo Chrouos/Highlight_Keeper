@@ -7,91 +7,39 @@
 ## 詳細說明（繁體中文）
 
 ```text
-Highlight Keeper 讓你直接在網頁上劃線、寫心得。下次打開同一篇文章，劃線和想法都還在原本的位置。
+讀到有感覺的句子？劃下來，想法直接寫在旁邊。
+下次打開同一篇文章，它們都還在原位等你。
 
-【在原文旁邊寫筆記】
-• 選取文字就能劃線，並用顏色分類
-• 滑過劃線，心得會出現在文字旁
-• 心得以卡片顯示在頁邊，並用連線指向原文
-• 不想被打擾時，可以一次收起所有註記
+🖍️ 選字就能劃線，用顏色分類
+💬 心得變成頁邊小卡，連回原文
+📌 便條隨手貼，可以拖曳、釘選、收合
+🤖 AI 幫你抓脈絡、名詞和重點（選用）
+🔍 一次搜尋所有文章、劃線和標籤
+🌙 支援深色模式
 
-【閱讀工作桌】
-• 新增自由便條，記下對整篇文章的想法
-• 釘選、拖曳、收合卡片
-• 從「本頁劃線」搜尋並跳回原文
-• 刪除後可以復原
+🔒 免註冊，筆記預設只存在你的瀏覽器。
+只有使用翻譯、AI、分享連結或 GitHub 備份時，才會傳送相關資料。
 
-【AI 導讀（選用）】
-• 複製整理好的 Prompt，貼到 ChatGPT 或 Gemini 網頁版，再把回覆貼回來
-• 在側邊欄查看論述脈絡、閱讀地圖、名詞解釋與重點
-• 也可以填入自己的 OpenAI 或 Gemini API Key 直接使用
-
-【收藏與標籤】
-• 搜尋所有文章的標題、網址、劃線、心得與標籤
-• 找出重複的標籤，合併、改名或刪除後可以復原
-• 支援深色模式
-
-【備份與同步】
-• 匯出與匯入 JSON 備份
-• 可選擇同步到自己的 GitHub 儲存庫，預設關閉
-
-【隱私】
-• 不需要註冊帳號
-• 筆記預設只存在你的瀏覽器
-• 只有在你使用翻譯、AI、分享連結或 GitHub 備份時，才會傳送相關資料
-• 可以在特定網站停用標註
-
-【快捷鍵】（Mac 請用 Command）
-• Ctrl+Shift+H：劃線
-• Ctrl+Shift+K：開啟閱讀工作桌
-• Ctrl+Shift+Y：開啟側邊欄
-
-需要 Chrome 123 以上版本。更新後，請重新整理已開啟的網頁。
+⌨️ 選好文字，按 Ctrl+Shift+H（Mac 用 Command）就能開始！
 ```
 
 ## 詳細說明（英文）
 
 ```text
-Highlight Keeper lets you highlight any web page and write your thoughts right there. Open the same article again, and your highlights and notes are still where you left them.
+Found a line worth keeping? Highlight it and jot your thoughts right beside it.
+Come back later, and it's all still there.
 
-WRITE NOTES BESIDE THE TEXT
-• Select text to highlight it, and sort highlights by color
-• Hover over a highlight to see your note next to it
-• See notes as cards in the margin, linked to the original passage
-• Hide every note at once when you just want to read
+🖍️ Select text to highlight it, sorted by color
+💬 See your notes as cards in the margin, linked to the text
+📌 Add sticky notes you can drag, pin and collapse
+🤖 Let AI pull out the context, terms and key points (optional)
+🔍 Search every article, highlight and tag at once
+🌙 Dark mode included
 
-READING DESK
-• Add free notes for thoughts about the whole article
-• Pin, drag and collapse cards
-• Search the page's highlights and jump back to the passage
-• Undo a deletion
+🔒 No account needed. Notes stay in your browser by default.
+Data is sent only when you use translation, AI, share links or GitHub backup.
 
-AI GUIDE (OPTIONAL)
-• Copy a ready-made prompt into ChatGPT or Gemini, then paste the reply back
-• Read the article's context, reading map, terms and key points in the side panel
-• Or use your own OpenAI or Gemini API key
-
-LIBRARY AND TAGS
-• Search titles, URLs, highlights, notes and tags across every saved article
-• Find duplicate tags, then merge, rename or delete them, with undo
-• Dark mode included
-
-BACKUP AND SYNC
-• Export and import JSON backups
-• Sync to your own GitHub repository if you want to. It is off by default
-
-PRIVACY
-• No account needed
-• Notes are stored only in your browser by default
-• Data is sent only when you use translation, AI, share links or GitHub backup
-• Turn highlighting off for specific sites
-
-SHORTCUTS (use Command on a Mac)
-• Ctrl+Shift+H: highlight
-• Ctrl+Shift+K: open the reading desk
-• Ctrl+Shift+Y: open the side panel
-
-The interface is available in English and Traditional Chinese. Requires Chrome 123 or later. After an update, refresh any pages you already have open.
+⌨️ Select some text, press Ctrl+Shift+H (Command on Mac), and you're off!
 ```
 
 ## 螢幕截圖
