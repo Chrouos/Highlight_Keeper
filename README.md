@@ -159,8 +159,7 @@ node scripts/video.mjs en
 ## 其他文件
 
 - [更新紀錄](CHANGELOG.md)
-- [功能總清單](FEATURES.md)
+- [功能總清單與後續方向](docs/features.md)
 - [隱私權政策](PRIVACY.md)
-- [後續方向](ROADMAP.md)
-- [介面原則](docs/UX_GUIDELINES.md)
+- [介面原則](docs/ux-guidelines.md)
 - [商店上架資料](docs/store-listing.md)

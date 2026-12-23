@@ -1,8 +1,6 @@
-# Highlight Keeper 功能總清單
+# 功能總清單
 
-對應版本 1.8.4。操作步驟見 [README](README.md)，版本差異見 [更新紀錄](CHANGELOG.md)。
-
----
+對應版本 1.8.4。操作步驟見 [README](../README.md)，版本差異見 [更新紀錄](../CHANGELOG.md)。
 
 ## A. 標註核心（contentScript）
 
@@ -90,3 +88,11 @@
 | F2 | `pageToMarkdown` 轉 Markdown（標籤／重點／摘要／脈絡／個人筆記／心智圖）|
 | F3 | AI 回覆解析：脈絡 / 名詞解釋 / 重點整理 / 閱讀地圖 / 標籤分段；相容舊版 `===重點===` 標記與反斜線跳脫的 Markdown |
 | F4 | storage keys：`hkColorPalette`、`hkLastColor`、`hkAISettings`、`__hk_page_meta__`、`hkGeneratedNotes`、`hkPersonalNotes`、`hkMindmaps`、`hkGithubSyncSettings`、`hkAutoSyncState`、`hkReadingDesks`、`hkReadingPreferences`、`hkDomainPolicy`、`hkPanelSide`（僅讀取舊設定）、`hkPanelPosition`、`hkPanelFontScale`、`hkLang` |
+
+## 後續方向
+
+以下項目尚未完成。
+
+- 更多網站與虛擬捲動頁面的定位相容性，並補充可重現的案例。
+- 跨視窗、長時間閱讀與大量文章的實機效能。
+- 可編輯欄位與 WYSIWYG 的劃線支援，需另外設計避免干擾編輯行為。
