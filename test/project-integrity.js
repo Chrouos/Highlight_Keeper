@@ -25,6 +25,10 @@ for(const file of fs.readdirSync(root).filter(name=>/\.(js|html)$/.test(name))){
  for(const m of text.matchAll(/\bt\(["']([a-z][\w-]*\.[\w.-]+)["']/g))assert(keys.has(m[1]),'unknown translation '+m[1]);
 }
 for(const file of manifest.content_scripts.flatMap(c=>c.js))assert(!/crypto\.randomUUID\s*\(/.test(read(file)),'crypto.randomUUID is missing on http pages: '+file);
+const senders=['background.js','sidepanel.js','manager.js','reading-desk.js','reading-annotations.js','sidebar-settings.js'].map(read).join('\n');
+for(const m of read('contentScript.js').matchAll(/message\?\.type === "([A-Z_]+)"/g))assert(senders.includes('"'+m[1]+'"')||senders.includes("'"+m[1]+"'"),'contentScript handles a message nobody sends: '+m[1]);
+const styles=read('contentStyles.css'),definedVariables=new Set([...styles.matchAll(/(--[\w-]+)\s*:/g)].map(m=>m[1]));
+for(const m of styles.matchAll(/var\((--[\w-]+)\)/g))assert(definedVariables.has(m[1]),'undefined CSS variable '+m[1]);
 for(const permission of manifest.permissions)assert(read('PRIVACY.md').includes(permission),'undocumented permission '+permission);
 assert(Number(manifest.minimum_chrome_version)>=123,'light-dark() requires Chrome 123+');
 console.log('Project integrity: manifest assets, HTML IDs, translations, store locales, privacy permissions and browser requirements passed');

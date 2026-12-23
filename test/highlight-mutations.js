@@ -60,7 +60,7 @@ const checkColorMenuSource = async () => {
     updateHighlightEntry: async (id, changes, key = context.pageKey) => { writes.push([key, id, changes.color]); return true; },
     persistColorPalette: () => { enteredPalette(); return new Promise(resolve => { releasePalette = resolve; }); },
     setAllMarksMetadata: (id, changes) => marks.push([id, { ...changes }]),
-    setHighlightMenuStatus: text => statuses.push(text), refreshHighlightPanelIfVisible: async () => {},
+    setHighlightMenuStatus: text => statuses.push(text),
     chrome: { storage: { local: { set: async () => {} } } }, t: key => key,
   };
   const applyColor = vm.runInNewContext(source.slice(start, end) + ';applyColorChange', context);
@@ -85,7 +85,7 @@ const checkPendingNoteMenu = async () => {
     activeHighlight: { dataset: { hkColor: '#aaaaaa' } }, activeHighlightId: 'first', pageKey: page,
     highlightMenuEls: { noteField: field }, updateHighlightEntry: () => new Promise(resolve => { release = resolve; }),
     setAllMarksMetadata() {}, setHighlightMenuStatus: text => statuses.push(text),
-    refreshHighlightPanelIfVisible: async () => {}, t: key => key,
+    t: key => key,
   };
   const saveNote = vm.runInNewContext(source.slice(start, end) + ';handleSaveNote', context);
   let saving = saveNote();

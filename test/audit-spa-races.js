@@ -14,7 +14,7 @@ test('deleting notes keeps the authorized source across SPA navigation', async (
   const records = Object.fromEntries(['meta','hkGeneratedNotes','map','hkPersonalNotes'].map(k => [k,{[A]:{text:'A'},[B]:{text:'B'}}]));
   const context = {pageKey:A, document:{querySelectorAll:()=>[]}, HIGHLIGHT_CLASS:'mark', unwrapHighlightElement(){}, previewData:[], previewUndo:null,
     hidePreviewConfirmBar(){}, destroyGuidedBar(){}, PAGE_META_KEY:'meta', MINDMAP_STORAGE_KEY:'map',
-    highlightPanelState:{notesByPage:{[A]:{},[B]:{}}}, refreshHighlightPanelIfVisible:async()=>{}, t:x=>x,
+    t:x=>x,
     chrome:{storage:{local:{get:()=>gate.promise,set:async updates=>Object.assign(records,updates),remove:async key=>removed.push(key)}},
       runtime:{sendMessage:async message=>{operations.push(message);return {success:true};}}}};
   const subject = run(extract(source,'const deletePageNotes =','const applyPreviewHighlight ='),context,'deletePageNotes');
@@ -71,7 +71,7 @@ test('sidebar newest invocation wins when tab queries resolve out of order',asyn
 test('stale restore attempts cannot report orphan state for a newer page',async()=>{
   const gate=deferred();let notices=0,metaWrites=0;
   const context={pageKey:A,document:{title:'Article A'},migrateLegacyPageData:async()=>{}, restoreHighlights:()=>gate.promise,
-    checkPendingFocusHighlight(){},orphanHighlightCount:0,updateOrphanNotice(){},
+    checkPendingFocusHighlight(){},
     ensurePageMetaTitle:async()=>{metaWrites++;},HIGHLIGHT_RETRY_DELAYS:[],
     notifyOrphanHighlights(){notices++;},window:{setTimeout(){throw new Error('unexpected retry');}}};
   const subject=run(extract(source,'const runRestoreAttempt =','const applyHighlight ='),context,'runRestoreAttempt');
@@ -84,8 +84,8 @@ test('deleting a guide item cannot write old highlights into the new page',async
  const gate=deferred(),writes=[],records={hkGeneratedNotes:{[A]:{guideTerms:[{text:'term'}]},[B]:{guideTerms:[{text:'term'}]}}};
  const context={pageKey:A,HkParsers:{looseKey:x=>x},HIGHLIGHT_ATTR:'mark',document:{querySelectorAll:()=>[]},unwrapHighlightElement(){},
   getStoredHighlights:()=>gate.promise,setStoredHighlights:async(entries,key)=>writes.push({entries,key:key||context.pageKey}),
-  previewData:[],previewUndo:null,showPreviewConfirmBar(){},hidePreviewConfirmBar(){},highlightPanelState:{notesByPage:{}},
-  refreshHighlightPanelIfVisible:async()=>{},chrome:{storage:{local:{get:async()=>structuredClone(records),set:async v=>Object.assign(records,v)}}}};
+  previewData:[],previewUndo:null,showPreviewConfirmBar(){},hidePreviewConfirmBar(){},
+ chrome:{storage:{local:{get:async()=>structuredClone(records),set:async v=>Object.assign(records,v)}}}};
  const subject=run(extract(source,'const deleteGuideItem =','// 刪除這篇文章的全部筆記'),context,'deleteGuideItem');
  const pending=subject({text:'term',kind:'term'});context.pageKey=B;gate.resolve([{id:'one',text:'term',kind:'term'}]);await pending;
  assert.equal(writes[0].key,A);assert.equal(records.hkGeneratedNotes[B].guideTerms.length,1);

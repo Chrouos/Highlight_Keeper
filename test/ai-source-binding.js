@@ -7,8 +7,7 @@ const extract=(name,next)=>source.slice(source.indexOf('const '+name+' ='),sourc
  await save('A outline','A title',article);assert.equal(saved.hkMindmaps[article].outline,'A outline');assert.equal(saved.hkMindmaps[other].outline,'keep B');
  context.pageKey=article;context.HkParsers={parsePageTags:()=>['AI']};let tagTarget;
  context.patchPageMetadata=async(key,action)=>{tagTarget=key;context.pageKey=other;return{meta:{tags:['existing',...action.tags]},added:action.tags};};
- context.highlightPanelState={pageMeta:{}};
  const applyTags=vm.runInContext(extract('applyAiPageTags','const applyNotePayload')+';applyAiPageTags',context);
- await applyTags('AI',article);assert.equal(tagTarget,article);assert.equal(context.highlightPanelState.pageMeta[other],undefined);
+ await applyTags('AI',article);assert.equal(tagTarget,article);
  console.log('AI mindmap and tags stay bound to the source during navigation');
 })().catch(error=>{console.error(error);process.exitCode=1});

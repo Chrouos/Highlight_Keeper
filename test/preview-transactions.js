@@ -24,8 +24,8 @@ function confirmContext(entries, options = {}) {
     setStoredHighlights: async (entries, key = context.pageKey) => { writes.push([key, entries.map(entry => entry.id)]); },
     appendStoredHighlights: async (entries, key) => { writes.push([key, entries.map(entry => entry.id)]); },
     ensurePageMetaTitle: async (key, title) => { titles.push([key, title]); },
-    hidePreviewConfirmBar() {}, showPreviewConfirmBar() {}, refreshHighlightPanelIfVisible: async () => {},
-    setAiPanelStatus() {}, t: key => key, notifyPageChanged() {}, ...options,
+    hidePreviewConfirmBar() {}, showPreviewConfirmBar() {},
+    t: key => key, notifyPageChanged() {}, ...options,
   };
   const confirm = vm.runInNewContext(confirmCode + ';confirmPreviewHighlights', context);
   return { confirm, context, writes, titles, marks };
@@ -136,7 +136,7 @@ test('cancelling a guide preview only undoes its own unchanged note and kind fie
   }]));
   const context = {
     pageKey: a, chrome: { storage: { local: { get: async () => ({}), set: async () => {} } } },
-    highlightPanelState: {}, PAGE_META_KEY: 'meta', MINDMAP_STORAGE_KEY: 'maps', setAllMarksMetadata() {},
+    PAGE_META_KEY: 'meta', MINDMAP_STORAGE_KEY: 'maps', setAllMarksMetadata() {},
     setStoredHighlights: async values => { entries = [...values]; },
     writeHighlightMutation: async request => ({ edits: await store.guideHighlightNotes(request.pageKey, request.edits, request.restore) }),
   };
@@ -157,7 +157,7 @@ test('cancelling removes AI-added tags while keeping manual updates and unrelate
   };
   const storage = { get: async () => structuredClone(data), set: async updates => Object.assign(data, structuredClone(updates)) };
   const store = HkReadingDeskStore.createStore(storage);
-  const context = { pageKey: a, chrome: { storage: { local: storage } }, highlightPanelState: {},
+  const context = { pageKey: a, chrome: { storage: { local: storage } },
     PAGE_META_KEY: '__hk_page_meta__', MINDMAP_STORAGE_KEY: 'maps',
     patchPageMetadata: store.patchPageMetadata, setStoredHighlights: async () => {}, setAllMarksMetadata() {} };
   const undo = vm.runInNewContext(extract('const restorePreviewUndo =', '// 側欄不一定收得到') + ';restorePreviewUndo', context);
@@ -202,8 +202,8 @@ test('cancel is disabled until preview writes have finished and can then fully u
     saveReadingGuideContext: async () => { noteStarted.resolve(); await saving.promise; return data.hkGeneratedNotes[a] = { context: 'AI draft' }; },
     document: { title: 'Article A', querySelectorAll: () => [] }, HIGHLIGHT_ATTR: 'data-id', MINDMAP_STORAGE_KEY: 'maps', PAGE_META_KEY: 'meta',
     chrome: { storage: { local: { get: async () => structuredClone(data), set: async updates => Object.assign(data, structuredClone(updates)) } } },
-    hidePreviewConfirmBar() {}, showPreviewConfirmBar() {}, unwrapHighlightElement() {}, setAiPanelStatus() {}, highlightPanelState: {},
-    ensurePageMetaTitle: async () => {}, refreshHighlightPanelIfVisible: async () => {}, notifyPageChanged() {}, t: key => key,
+    hidePreviewConfirmBar() {}, showPreviewConfirmBar() {}, unwrapHighlightElement() {},
+    ensurePageMetaTitle: async () => {}, notifyPageChanged() {}, t: key => key,
   };
   const guide = vm.runInNewContext(extract('const applyReadingGuideResponse =', '// 統計所有頁面的既有標籤') +
     extract('const restorePreviewUndo =', '// 側欄不一定收得到') + extract('const cancelPreviewHighlights =', '// AI 回傳的') +
@@ -245,7 +245,7 @@ test('clear removes saved highlights and their pins together', async () => {
   const removed = [];
   const context = { pageKey: a, HIGHLIGHT_CLASS: 'mark', document: { querySelectorAll: () => marks },
     previewData: [preview(a, 'preview')], previewUndo: { pageKey: a }, unwrapHighlightElement: value => removed.push(value),
-    hidePreviewConfirmBar() {}, setAiPanelStatus() {}, t: key => key, refreshHighlightPanelIfVisible: async () => {},
+    hidePreviewConfirmBar() {}, t: key => key,
     writeHighlightMutation: async ({ pageKey, ids }) => store.deleteHighlights(pageKey, ids),
     setStoredHighlights: async entries => { data[a] = entries; },
   };
@@ -262,7 +262,7 @@ test('failed clear leaves the existing page and preview markers in place', async
   const fail = async () => { throw new Error('Disk full'); };
   const context = { pageKey: a, HIGHLIGHT_CLASS: 'mark', document: { querySelectorAll: () => marks },
     previewData: [preview(a, 'preview')], previewUndo: { pageKey: a }, unwrapHighlightElement: value => removed.push(value),
-    hidePreviewConfirmBar() {}, setAiPanelStatus() {}, t: key => key, refreshHighlightPanelIfVisible: async () => {},
+    hidePreviewConfirmBar() {}, t: key => key,
     writeHighlightMutation: fail, setStoredHighlights: fail,
   };
   const clear = vm.runInNewContext(extract('const clearPageHighlights =', '// 刪除側欄的單一項目') + ';clearPageHighlights', context);

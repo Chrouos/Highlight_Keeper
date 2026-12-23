@@ -184,7 +184,6 @@ async function checkPersistence() {
     pageKey: articleUrl, HkParsers: P, DEFAULT_COLOR: "#fff5b8",domainPolicyLoaded:Promise.resolve(),domainAllowsHighlights:()=>true,
     MINDMAP_STORAGE_KEY: "hkMindmaps", PAGE_META_KEY: "__hk_page_meta__",
     aiSettings: { categories: [], usePreview: true }, previewData: [],
-    highlightPanelState: { notesByPage: {} },
     chrome: { storage: { local: { get: async () => ({ hkGeneratedNotes: saved }) } } },
     getPagePlainText: () => "Eleven Realtime is a speech-to-speech model. Max supports complex tasks. Full-Duplex-Bench",
     toHexColor: (color) => color,

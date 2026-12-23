@@ -31,11 +31,11 @@ const windowMock = {
 };
 const context = {
   chrome: { runtime: { id: "test" } }, window: windowMock, history: { pushState() {}, replaceState() {} }, Event: class {},
-  pageKey: "https://ai.kitmori.com/zh/daily", highlightPanelState: {}, orphanHighlightCount: 0, orphanNotified: false,
+  pageKey: "https://ai.kitmori.com/zh/daily", orphanNotified: false,
   previewData: [{ data: { url: "https://ai.kitmori.com/zh/daily" } }], previewUndo: { pageKey: "https://ai.kitmori.com/zh/daily" },
   hidePreviewConfirmBar() {}, showPreviewConfirmBar() {},
   document: { querySelectorAll: () => [] }, HIGHLIGHT_CLASS: "hk-highlight", unwrapHighlightElement() {},
-  updateOrphanNotice() {}, attemptRestoreHighlights() {}, refreshHighlightPanelIfVisible() {},
+  attemptRestoreHighlights() {},
   notifyPageChanged: () => notified.push(context.pageKey), normalizePageKey: globalThis.HkUrlKey.normalizePageKey,
 };
 vm.createContext(context);
@@ -107,16 +107,4 @@ const quotaCheck = source.slice(quotaStart, quotaEnd) + "\nisQuotaError({})";
 assert.equal(vm.runInNewContext(quotaCheck), false, "a storage error without a message remains classifiable after reload");
 assert.equal(vm.runInNewContext(quotaCheck, { chrome: { runtime: { lastError: { message: "Quota exceeded" } } } }), true);
 
-const panelClick = source.match(/openGuideBtn\.addEventListener\("click", ([\s\S]*?)\n  \}\);/)?.[1];
-assert.ok(panelClick);
-const runPanelClick = (context) => vm.runInNewContext(`(${panelClick}\n  })()`, context);
-(async () => {
-  const feedback = [];
-  const context = { t: key => key, setAiPanelStatus: (message, isError) => feedback.push([message, isError]) };
-  await runPanelClick(context);
-  assert.deepEqual(feedback, [["sidebar.settingsError", true]], "a detached panel reports the failure");
-  context.chrome = { runtime: { id: "test", sendMessage: async () => ({ success: false, error: "Panel unavailable" }) } };
-  await runPanelClick(context);
-  assert.deepEqual(feedback.at(-1), ["Panel unavailable", true], "a failed background response is shown");
-  console.log("SPA navigation passed: route changes notify the sidebar and stale callbacks stop after reload.");
-})().catch(error => { console.error(error); process.exitCode = 1; });
+console.log("SPA navigation passed: route changes notify the sidebar and stale callbacks stop after reload.");

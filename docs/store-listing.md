@@ -1,6 +1,6 @@
 # Chrome 線上應用程式商店上架資料
 
-適用版本：1.8.4。上傳檔案：`dist/Highlight-Keeper-1.8.4.zip`。
+適用版本：1.8.5。上傳檔案：`dist/Highlight-Keeper-1.8.5.zip`。
 
 簡短說明取自 `_locales/zh_TW/messages.json` 與 `_locales/en/messages.json` 的 `description`，後台無法直接修改。上傳檔要包含 `_locales` 資料夾，後台才會出現「英文」與「中文（台灣）」兩種語言，再切換語言分別填寫說明、截圖與影片。其他語言的使用者會看到英文。
 

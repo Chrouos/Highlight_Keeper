@@ -21,14 +21,6 @@ const t = (key, params) => (HkI18n ? HkI18n.t(key, params) : key);
 const HkParsers = window.HkParsers;
 const HkHighlightDom = window.HkHighlightDom;
 HkI18n?.initI18n?.();
-// 語言切換時：面板是用 JS textContent 直接建立的，整個重建最單純可靠
-// （面板狀態 highlightPanelState 另外保存，分頁/側邊不受影響）。
-HkI18n?.onLangChange?.(() => {
-  try {
-    rebuildHighlightPanelForLang?.();
-  } catch (_e) {}
-});
-
 const storage = chrome.storage?.local;
 let domainPolicy={},domainPolicyReady=false,domainPolicyChanged=false;
 const domainPolicyLoaded=storage?.get('hkDomainPolicy').then(saved=>{if(!domainPolicyChanged)domainPolicy=saved.hkDomainPolicy||{};domainPolicyReady=true;}).catch(()=>{domainPolicyReady=true;})||Promise.resolve().then(()=>{domainPolicyReady=true;});
@@ -112,19 +104,6 @@ const getDefaultCategories = () => [
   { name: t("cat.conclusion"), color: "#fff5b8" },
 ];
 const DEFAULT_GEMINI_MODEL = "gemini-2.0-flash";
-const MODEL_OPTIONS = {
-  openai: [
-    { value: "gpt-4o-mini", label: "GPT-4o mini" },
-    { value: "gpt-4o", label: "GPT-4o" },
-  ],
-  gemini: [
-    { value: "gemini-2.0-flash", label: "Gemini 2.0 Flash" },
-    { value: "gemini-2.5-flash", label: "Gemini 2.5 Flash" },
-  ],
-  chatgpt: [
-    { value: "chatgpt-web", label: "網頁版（免 API）" },
-  ],
-};
 let colorPalette = [...DEFAULT_PALETTE];
 let currentColor = DEFAULT_COLOR;
 let floatingButton = null;
@@ -157,35 +136,6 @@ let highlightNoteTooltip = null;
 let tooltipHideTimer = null;
 let tooltipShowTimer = null;
 let tooltipHighlight = null;
-const HIGHLIGHT_PANEL_ID = "hk-page-panel";
-const HIGHLIGHT_PANEL_POSITION_KEY = "hkPanelPosition";
-const HIGHLIGHT_PANEL_FONT_SCALE_KEY = "hkPanelFontScale";
-const PANEL_FONT_SCALE_MIN = 0.85;
-const PANEL_FONT_SCALE_MAX = 1.35;
-const PANEL_FONT_SCALE_STEP = 0.1;
-const PANEL_DRAG_MARGIN = 12;
-let highlightPanel = null;
-let highlightPanelEls = null;
-let highlightPanelVisible = false;
-const highlightPanelState = {
-  side: "right",
-  activeKey: pageKey,
-  searchTerm: "",
-  activeTag: null,
-  activeTab: "page",
-  searchPageFilter: null,
-  allPages: {},
-  pageMeta: {},
-  allTags: [],
-  currentEntries: [],
-  notesByPage: {},
-  position: null,
-  fontScale: 1,
-};
-let panelStatusTimer = null;
-let archiveStatusTimer = null;
-let panelPreferencesPromise;
-let panelDragState = null;
 let aiSettings = {
   provider: "chatgpt",
   openaiKey: "",
@@ -203,11 +153,6 @@ let aiSettings = {
 let previewData = [];
 const HIGHLIGHT_RETRY_DELAYS = [450, 1500, 3500];
 const MINDMAP_STORAGE_KEY = "hkMindmaps";
-// While a batch apply / import is running we write storage many times; this
-// flag stops chrome.storage.onChanged from re-rendering the panel mid-batch.
-let panelRefreshSuppressed = false;
-let panelRefreshDebounceTimer = null;
-let persistAISettingsTimer = null;
 
 // ── Translation API ────────────────────────────────────
 const callGoogleTranslate = async (text, targetLang) => {
@@ -328,7 +273,6 @@ const showTranslateCard = async (text, anchorRect, highlightEl = null) => {
     }
     try {
       await updateHighlightEntry(highlightId, { note: newNote });
-      await refreshHighlightPanelIfVisible();
     } catch (err) {
       console.debug("附加翻譯到備註失敗", err);
     }
@@ -654,7 +598,6 @@ const BOILERPLATE_SELECTOR = [
   '[role="banner"]',
   '[role="contentinfo"]',
   '[aria-hidden="true"]',
-  ".hk-page-panel",
   ".hk-mindmap-overlay",
   "#hk-guided-bar",
 ].join(", ");
@@ -706,160 +649,11 @@ const persistAISettings = async () => {
   }
 };
 
-// For high-frequency inputs (prompt textarea, API key) — one write after the
-// user stops typing instead of one write per keystroke.
-const schedulePersistAISettings = () => {
-  if (persistAISettingsTimer) window.clearTimeout(persistAISettingsTimer);
-  persistAISettingsTimer = window.setTimeout(() => {
-    persistAISettingsTimer = null;
-    persistAISettings();
-  }, 400);
-};
-
 const isLikelyProviderApiKey = (provider, value) => {
   const key = typeof value === "string" ? value.trim() : "";
   if (provider === "openai") return /^sk-/i.test(key);
   if (provider === "gemini") return /^AIza/i.test(key);
   return false;
-};
-
-const updateAiKeyVisibility = () => {
-  const groups = highlightPanelEls?.aiKeyGroups ?? [];
-  const isWebProvider = ["chatgpt", "gemini-web"].includes(aiSettings.provider);
-  groups.forEach((group) => {
-    const provider = group.dataset.provider;
-    const isVisible = provider === "web" ? isWebProvider : provider === aiSettings.provider;
-    group.classList.toggle("is-visible", isVisible);
-    group.hidden = !isVisible;
-    if (!isVisible) {
-      const field = group.querySelector("input");
-      if (field) {
-        field.value = aiSettings[provider === "openai" ? "openaiKey" : "geminiKey"] ?? "";
-      }
-    }
-  });
-  const modelField = highlightPanelEls?.aiModelSelect?.closest(".hk-panel-ai-field");
-  if (modelField) {
-    modelField.hidden = ["chatgpt", "gemini-web"].includes(aiSettings.provider);
-  }
-  const webInfo = highlightPanelEls?.aiWebInfo;
-  if (webInfo) webInfo.textContent = t(aiSettings.provider === "gemini-web" ? "panel.geminiWebInfo" : "panel.chatgptInfo");
-};
-
-const populateAiModelSelect = () => {
-  const select = highlightPanelEls?.aiModelSelect;
-  if (!select) return;
-  const provider = aiSettings.provider;
-  const options = MODEL_OPTIONS[provider] ?? [];
-  select.innerHTML = "";
-  options.forEach((option) => {
-    const opt = document.createElement("option");
-    opt.value = option.value;
-    opt.textContent =
-      option.value === "chatgpt-web" ? t("provider.chatgptWeb") : option.label;
-    select.appendChild(opt);
-  });
-  const currentValue = provider === "openai" ? aiSettings.openaiModel : aiSettings.geminiModel;
-  if (options.some((option) => option.value === currentValue)) {
-    select.value = currentValue;
-  } else if (options.length) {
-    select.value = options[0].value;
-    if (provider === "openai") {
-      aiSettings.openaiModel = select.value;
-    } else {
-      aiSettings.geminiModel = select.value;
-    }
-    persistAISettings();
-  }
-};
-
-const setAiPanelStatus = (message, isError = false) => {
-  const statusEl = highlightPanelEls?.aiStatus;
-  if (!statusEl) return;
-  statusEl.textContent = message || "";
-  statusEl.classList.toggle("is-error", Boolean(isError));
-};
-
-const applyAiSettingsToUI = () => {
-  const providerSelect = highlightPanelEls?.aiProviderSelect;
-  const modelSelect = highlightPanelEls?.aiModelSelect;
-  const promptField = highlightPanelEls?.aiPromptField;
-  const autoHighlightPromptField = highlightPanelEls?.aiAutoHighlightPromptField;
-  const openaiInput = highlightPanelEls?.aiOpenaiKeyInput;
-  const geminiInput = highlightPanelEls?.aiGeminiKeyInput;
-
-  if (providerSelect) {
-    providerSelect.value = aiSettings.provider;
-  }
-  populateAiModelSelect();
-  if (modelSelect) {
-    modelSelect.value =
-      aiSettings.provider === "openai"
-        ? aiSettings.openaiModel
-        : aiSettings.geminiModel;
-  }
-  if (promptField) {
-    promptField.value = aiSettings.prompt ?? DEFAULT_AI_PROMPT;
-  }
-  if (autoHighlightPromptField) {
-    autoHighlightPromptField.value =
-      aiSettings.autoHighlightPrompt ?? DEFAULT_AUTO_HIGHLIGHT_PROMPT;
-  }
-  if (openaiInput) {
-    openaiInput.value = aiSettings.openaiKey ?? "";
-  }
-  if (geminiInput) {
-    geminiInput.value = aiSettings.geminiKey ?? "";
-  }
-  const previewCb = highlightPanelEls?.aiPreviewCheckbox;
-  if (previewCb) previewCb.checked = aiSettings.usePreview ?? true;
-  const selOnlyCb = highlightPanelEls?.aiSelOnlyCheckbox;
-  if (selOnlyCb) selOnlyCb.checked = aiSettings.selectionOnly ?? false;
-  const deepCb = highlightPanelEls?.aiDeepResearchCheckbox;
-  if (deepCb) deepCb.checked = aiSettings.deepResearch !== false;
-  updateAiKeyVisibility();
-  renderCategoryList();
-};
-
-const renderCategoryList = () => {
-  const catList = highlightPanelEls?.aiCatList;
-  if (!catList) return;
-  catList.innerHTML = "";
-  const cats = Array.isArray(aiSettings.categories) ? aiSettings.categories : [];
-  cats.forEach((cat, idx) => {
-    const row = document.createElement("div");
-    row.className = "hk-panel-ai-cat-row";
-    const nameInput = document.createElement("input");
-    nameInput.type = "text";
-    nameInput.className = "hk-panel-ai-cat-name";
-    nameInput.value = cat.name;
-    nameInput.placeholder = t("panel.categoryPlaceholder");
-    nameInput.addEventListener("input", (e) => {
-      aiSettings.categories[idx].name = e.target.value;
-      schedulePersistAISettings();
-    });
-    const colorInput = document.createElement("input");
-    colorInput.type = "color";
-    colorInput.className = "hk-panel-ai-cat-color";
-    colorInput.value = cat.color;
-    colorInput.addEventListener("input", (e) => {
-      aiSettings.categories[idx].color = e.target.value;
-      schedulePersistAISettings();
-    });
-    const delBtn = document.createElement("button");
-    delBtn.type = "button";
-    delBtn.className = "hk-panel-ai-cat-del";
-    delBtn.textContent = "✕";
-    delBtn.addEventListener("click", () => {
-      aiSettings.categories.splice(idx, 1);
-      persistAISettings();
-      renderCategoryList();
-    });
-    row.appendChild(colorInput);
-    row.appendChild(nameInput);
-    row.appendChild(delBtn);
-    catList.appendChild(row);
-  });
 };
 
 // 「自動畫重點」用的是分類色，跟色票一樣會留在 storage 裡。
@@ -918,8 +712,6 @@ const loadAISettings = async () => {
     }
   } catch (error) {
     console.debug("讀取 AI 設定失敗", error);
-  } finally {
-    applyAiSettingsToUI();
   }
 };
 
@@ -1073,12 +865,7 @@ const saveReadingGuideContext = async (context, provider, model, targetPageKey, 
     generatedAt: Date.now(),
     url: targetPageKey,
   };
-  const saved = await saveGeneratedNote(targetPageKey, payload);
-  highlightPanelState.notesByPage = {
-    ...highlightPanelState.notesByPage,
-    [targetPageKey]: payload,
-  };
-  return saved;
+  return saveGeneratedNote(targetPageKey, payload);
 };
 
 // 預覽中按取消要回到套用前的樣子，不只撤掉標記。
@@ -1621,7 +1408,6 @@ const applyAutoHighlightTasksBatch = async (tasks, usePreview, targetPageKey = p
   }
 
   if (newEntries.length) {
-    panelRefreshSuppressed = true;
     try {
       await appendStoredHighlights(newEntries, targetPageKey);
     } catch (error) {
@@ -1631,8 +1417,6 @@ const applyAutoHighlightTasksBatch = async (tasks, usePreview, targetPageKey = p
         }
       }
       throw error;
-    } finally {
-      panelRefreshSuppressed = false;
     }
   }
   return { appliedCount, skippedCount, unmatched };
@@ -1758,8 +1542,6 @@ const clearPageHighlights = async (source = pageKey) => {
   if (source !== pageKey) return;
   marks.forEach(unwrapHighlightElement);
   if (!previewData.length) hidePreviewConfirmBar();
-  await refreshHighlightPanelIfVisible();
-  if (source === pageKey) setAiPanelStatus(t("ai.statusClearedAndReady"));
 };
 
 // 刪除側欄的單一項目：頁面標記、預覽與 AI 導覽清單都要一起移除，否則會以「不在頁面上」再出現。
@@ -1800,10 +1582,8 @@ const deleteGuideItem = async ({ text, kind }) => {
       guideHighlights: (note.guideHighlights || []).filter(keepPassage),
       unlocatedHighlights: (note.unlocatedHighlights || []).filter(keepPassage),
     };
-    highlightPanelState.notesByPage = { ...highlightPanelState.notesByPage, [deletingKey]: next };
     await chrome.storage.local.set({ hkGeneratedNotes: { ...stored.hkGeneratedNotes, [deletingKey]: next } });
   }
-  if(deletingKey===pageKey)await refreshHighlightPanelIfVisible();
 };
 
 // 刪除這篇文章的全部筆記：標記、脈絡、名詞、地圖、標籤與個人筆記。
@@ -1826,9 +1606,6 @@ const deletePageNotes = async () => {
   const deskDeleted = await chrome.runtime.sendMessage({type:"HK_DESK_BATCH",operations:[{pageKey:deletingKey,value:null}]});
   if (!deskDeleted?.success) throw new Error(deskDeleted?.error || t("storage.saveFailed"));
   await chrome.storage.local.remove(deletingKey);
-  const { [deletingKey]: _note, ...notes } = highlightPanelState.notesByPage || {};
-  highlightPanelState.notesByPage = notes;
-  if(deletingKey===pageKey)await refreshHighlightPanelIfVisible();
 };
 
 const applyPreviewHighlight = (range, color, reason, extra = "", source = "", kind) => {
@@ -1873,7 +1650,7 @@ const showPreviewConfirmBar = (count) => {
     confirmBtn.addEventListener("click", () => {
       const source = pageKey;
       confirmPreviewHighlights().catch(error => {
-        if (source === pageKey) setAiPanelStatus(error?.message || t("storage.saveFailed"), true);
+        if (source === pageKey) showHkToast(error?.message || t("storage.saveFailed"), { isError: true });
       });
     });
     const cancelBtn = document.createElement("button");
@@ -1923,8 +1700,6 @@ const confirmPreviewHighlights = async () => {
   }
   await ensurePageMetaTitle(source, title);
   if (source !== pageKey) return;
-  await refreshHighlightPanelIfVisible();
-  setAiPanelStatus(t("ai.applied", { count: toSave.length }));
   notifyPageChanged();
 };
 
@@ -1943,7 +1718,6 @@ const restorePreviewUndo = async (undo) => {
   restore("hkGeneratedNotes", undo.note, undo.noteApplied);
   restore(MINDMAP_STORAGE_KEY, undo.mindmap, undo.mindmapApplied);
   if (Object.keys(updates).length) await chrome.storage.local.set(updates);
-  if (updates.hkGeneratedNotes) highlightPanelState.notesByPage = updates.hkGeneratedNotes;
   if (undo.addedTags?.size) await patchPageMetadata(key, { type: "remove-tags", tags: [...undo.addedTags] });
   // 只還原預覽實際修改、而且之後未再被編輯的欄位。
   if (undo.highlightEdits.size) {
@@ -1979,39 +1753,27 @@ const cancelPreviewHighlights = async () => {
   } catch (error) {
     console.debug("還原預覽前的筆記失敗", error);
   }
-  await refreshHighlightPanelIfVisible();
-  setAiPanelStatus(t("ai.statusPreviewCancelled"));
   notifyPageChanged();
 };
 
 // AI 回傳的「標籤」區塊：解析後併入目前頁面既有標籤（聯集，不覆蓋手動加的），
-// 並同步面板狀態讓標籤即時顯示。回傳實際新增的標籤數。
+// 回傳實際新增的標籤數。
 const applyAiPageTags = async (rawTagsSection, targetPageKey = pageKey, previewTags) => {
   const aiTags = HkParsers.parsePageTags(rawTagsSection);
   if (!aiTags.length) return 0;
-  const { meta, added } = await patchPageMetadata(targetPageKey, { type: "add-tags", tags: aiTags });
+  const { added } = await patchPageMetadata(targetPageKey, { type: "add-tags", tags: aiTags });
   if (previewTags) added.forEach(tag => previewTags.add(tag));
-  highlightPanelState.pageMeta = {
-    ...highlightPanelState.pageMeta,
-    [targetPageKey]: meta,
-  };
   return added.length;
 };
 
 const applyNotePayload = async (noteText, { context, source = pageKey } = {}) => {
-  const previous = highlightPanelState.notesByPage[source] || {};
   const notePayload = {
-    ...previous,
     ...(typeof noteText === "string" && noteText.trim() ? { note: noteText } : {}),
     ...(typeof context === "string" && context.trim() ? { context: context.trim() } : {}),
     provider: aiSettings.provider === "gemini-web" ? "gemini-web" : "chatgpt",
     model: aiSettings.provider === "gemini-web" ? "gemini-web" : "chatgpt-web",
     generatedAt: Date.now(),
     url: source,
-  };
-  highlightPanelState.notesByPage = {
-    ...highlightPanelState.notesByPage,
-    [source]: notePayload,
   };
   await saveGeneratedNote(source, notePayload);
   return notePayload;
@@ -2043,7 +1805,6 @@ const applySharedPayload = async (payload, { overwrite = false, source = pageKey
     );
     if (tasks.length) {
       if (source !== pageKey) throw new Error(t("sidebar.sourceMismatch"));
-      setAiPanelStatus(t("ai.statusApplyingHighlights"));
       const { appliedCount, skippedCount } = await applyAutoHighlightTasksBatch(
         tasks,
         false, source // 分享匯入不走預覽，直接套用
@@ -2109,25 +1870,6 @@ const importSharedMarkdown = async (shared) => {
   };
 };
 
-const formatTimestamp = (value) => {
-  if (!value) return "";
-  try {
-    return new Intl.DateTimeFormat(undefined, {
-      dateStyle: "medium",
-      timeStyle: "short",
-    }).format(new Date(value));
-  } catch (_error) {
-    return "";
-  }
-};
-
-const truncateText = (text, limit = 140) => {
-  if (!text) return "";
-  const normalized = text.trim().replace(/\s+/g, " ");
-  if (normalized.length <= limit) return normalized;
-  return `${normalized.slice(0, limit)}…`;
-};
-
 const parseTags = (input) => {
   if (typeof input !== "string") return [];
   return Array.from(
@@ -2149,546 +1891,6 @@ const isValidPageKey = (key) => {
   } catch (_error) {
     return false;
   }
-};
-
-const getPageDisplayName = (url) => {
-  if (!url) return "未知頁面";
-  try {
-    const parsed = new URL(url);
-    const path =
-      parsed.pathname && parsed.pathname !== "/"
-        ? parsed.pathname.replace(/\/$/, "")
-        : "/";
-    return `${parsed.hostname}${path}`;
-  } catch (_error) {
-    return url;
-  }
-};
-
-const applyHighlightPanelSideClasses = () => {
-  if (!highlightPanel) return;
-  const panel = highlightPanel;
-  const hasCustomPosition = isValidPanelPosition(highlightPanelState.position);
-  if (hasCustomPosition) {
-    const clamped = clampHighlightPanelPosition(highlightPanelState.position);
-    if (clamped) {
-      highlightPanelState.position = clamped;
-      panel.classList.add("hk-panel-floating");
-      panel.classList.remove("hk-panel-left", "hk-panel-right");
-      panel.style.left = `${clamped.x}px`;
-      panel.style.top = `${clamped.y}px`;
-      panel.style.right = "auto";
-      panel.style.bottom = "auto";
-    }
-  } else {
-    panel.classList.remove("hk-panel-floating");
-    panel.classList.toggle("hk-panel-left", highlightPanelState.side === "left");
-    panel.classList.toggle(
-      "hk-panel-right",
-      highlightPanelState.side !== "left"
-    );
-    panel.style.removeProperty("left");
-    panel.style.removeProperty("top");
-    panel.style.removeProperty("right");
-    panel.style.removeProperty("bottom");
-  }
-  updateFontControlAvailability();
-};
-
-const applyHighlightPanelTabState = () => {
-  const visibleTabs = ["page", "search"];
-  const resolved = visibleTabs.includes(highlightPanelState.activeTab)
-    ? highlightPanelState.activeTab
-    : "page";
-  highlightPanelState.activeTab = resolved;
-
-  const { tabButtons, tabPanels } = highlightPanelEls ?? {};
-  visibleTabs.forEach((tab) => {
-    const isActive = resolved === tab;
-    const btn = tabButtons?.[tab];
-    if (btn) {
-      btn.classList.toggle("is-active", isActive);
-      btn.setAttribute("aria-selected", isActive ? "true" : "false");
-      btn.setAttribute("tabindex", isActive ? "0" : "-1");
-    }
-    const panel = tabPanels?.[tab];
-    if (panel) {
-      panel.classList.toggle("is-active", isActive);
-      panel.hidden = !isActive;
-      panel.setAttribute("aria-hidden", isActive ? "false" : "true");
-    }
-  });
-};
-
-const isValidPanelPosition = (value) =>
-  !!value &&
-  typeof value.x === "number" &&
-  typeof value.y === "number" &&
-  Number.isFinite(value.x) &&
-  Number.isFinite(value.y);
-
-const clampHighlightPanelPosition = (position) => {
-  if (!position) return null;
-  const margin = PANEL_DRAG_MARGIN;
-  const panelRect = highlightPanel?.getBoundingClientRect();
-  const width = panelRect?.width || 320;
-  const height = panelRect?.height || 460;
-  const viewportWidth =
-    window.innerWidth || document.documentElement?.clientWidth || width;
-  const viewportHeight =
-    window.innerHeight || document.documentElement?.clientHeight || height;
-  const maxLeft = Math.max(margin, viewportWidth - width - margin);
-  const maxTop = Math.max(margin, viewportHeight - height - margin);
-  const sanitizedX = Number.isFinite(position.x) ? position.x : margin;
-  const sanitizedY = Number.isFinite(position.y) ? position.y : margin;
-  return {
-    x: Math.min(Math.max(margin, sanitizedX), maxLeft),
-    y: Math.min(Math.max(margin, sanitizedY), maxTop),
-  };
-};
-
-const updateFontControlAvailability = () => {
-  const controls = highlightPanelEls?.fontControls;
-  if (!controls) return;
-  const scale = highlightPanelState.fontScale ?? 1;
-  const minLocked = scale <= PANEL_FONT_SCALE_MIN + 0.005;
-  const maxLocked = scale >= PANEL_FONT_SCALE_MAX - 0.005;
-  if (controls.decrease) {
-    controls.decrease.disabled = minLocked;
-  }
-  if (controls.increase) {
-    controls.increase.disabled = maxLocked;
-  }
-};
-
-const applyHighlightPanelFontScale = () => {
-  if (!highlightPanel) return;
-  const scale = highlightPanelState.fontScale ?? 1;
-  highlightPanel.style.setProperty(
-    "--hk-panel-font-scale",
-    scale.toString()
-  );
-  updateFontControlAvailability();
-};
-
-const clampPanelFontScale = (value) =>
-  Math.min(
-    Math.max(value, PANEL_FONT_SCALE_MIN),
-    PANEL_FONT_SCALE_MAX
-  );
-
-const setHighlightPanelFontScale = async (scale, persist = true) => {
-  const numeric = Number(scale);
-  const clamped = clampPanelFontScale(Number.isFinite(numeric) ? numeric : 1);
-  highlightPanelState.fontScale = Number(clamped.toFixed(2));
-  applyHighlightPanelFontScale();
-  if (persist && storage) {
-    try {
-      await storage.set({
-        [HIGHLIGHT_PANEL_FONT_SCALE_KEY]: highlightPanelState.fontScale,
-      });
-    } catch (error) {
-      console.debug("儲存面板字級失敗", error);
-    }
-  }
-};
-
-const adjustHighlightPanelFontScale = (delta) => {
-  const current = highlightPanelState.fontScale ?? 1;
-  setHighlightPanelFontScale(current + delta);
-};
-
-const setHighlightPanelPosition = async (x, y, persist = true) => {
-  const clamped = clampHighlightPanelPosition({
-    x: Number(x),
-    y: Number(y),
-  });
-  if (!clamped) return;
-  highlightPanelState.position = clamped;
-  applyHighlightPanelSideClasses();
-  if (persist && storage) {
-    try {
-      await storage.set({
-        [HIGHLIGHT_PANEL_POSITION_KEY]: clamped,
-      });
-    } catch (error) {
-      console.debug("儲存面板座標失敗", error);
-    }
-  }
-};
-
-const isPanelDragDisallowedTarget = (target) => {
-  if (!(target instanceof Element)) return false;
-  return Boolean(
-    target.closest(
-      "button, input, textarea, select, a, label, [role=\"button\"], [contenteditable=\"true\"]"
-    )
-  );
-};
-
-const handlePanelPointerDown = (event) => {
-  if (!highlightPanel || !highlightPanelEls?.dragHandle) return;
-  if (event.pointerType === "mouse" && event.button !== 0) return;
-  if (isPanelDragDisallowedTarget(event.target)) return;
-  event.preventDefault();
-  const rect = highlightPanel.getBoundingClientRect();
-  const initialPosition =
-    clampHighlightPanelPosition({ x: rect.left, y: rect.top }) || {
-      x: rect.left,
-      y: rect.top,
-    };
-  const existingPosition = isValidPanelPosition(highlightPanelState.position)
-    ? highlightPanelState.position
-    : null;
-  panelDragState = {
-    pointerId: event.pointerId,
-    startX: event.clientX,
-    startY: event.clientY,
-    originX: existingPosition?.x ?? initialPosition.x,
-    originY: existingPosition?.y ?? initialPosition.y,
-    initialized: Boolean(existingPosition),
-  };
-  highlightPanel.classList.add("is-dragging");
-  if (panelDragState.initialized) {
-    applyHighlightPanelSideClasses();
-  }
-  event.currentTarget?.setPointerCapture?.(event.pointerId);
-};
-
-const handlePanelPointerMove = (event) => {
-  if (!panelDragState || event.pointerId !== panelDragState.pointerId) return;
-  event.preventDefault();
-  if (!panelDragState.initialized) {
-    const starting = clampHighlightPanelPosition({
-      x: panelDragState.originX,
-      y: panelDragState.originY,
-    });
-    if (starting) {
-      highlightPanelState.position = starting;
-      panelDragState.originX = starting.x;
-      panelDragState.originY = starting.y;
-      panelDragState.initialized = true;
-      applyHighlightPanelSideClasses();
-    }
-  }
-  if (!panelDragState.initialized) return;
-  const deltaX = event.clientX - panelDragState.startX;
-  const deltaY = event.clientY - panelDragState.startY;
-  const nextX = panelDragState.originX + deltaX;
-  const nextY = panelDragState.originY + deltaY;
-  setHighlightPanelPosition(nextX, nextY, false);
-};
-
-const handlePanelPointerEnd = (event) => {
-  if (!panelDragState || event.pointerId !== panelDragState.pointerId) return;
-  event.preventDefault();
-  event.currentTarget?.releasePointerCapture?.(event.pointerId);
-  highlightPanel?.classList.remove("is-dragging");
-  const hasPosition = isValidPanelPosition(highlightPanelState.position);
-  const finalPos = hasPosition
-    ? highlightPanelState.position
-    : panelDragState.initialized
-      ? {
-          x: panelDragState.originX,
-          y: panelDragState.originY,
-        }
-      : null;
-  panelDragState = null;
-  if (finalPos) {
-    setHighlightPanelPosition(finalPos.x, finalPos.y, true);
-  }
-};
-
-const loadPanelPreferences = async () => {
-  if (!storage) return;
-  try {
-    const stored = await storage.get([
-      "hkPanelSide",
-      HIGHLIGHT_PANEL_POSITION_KEY,
-      HIGHLIGHT_PANEL_FONT_SCALE_KEY,
-    ]);
-    const side =
-      stored?.hkPanelSide === "left" || stored?.hkPanelSide === "right"
-        ? stored.hkPanelSide
-        : "right";
-    highlightPanelState.side = side;
-    const savedPosition = stored?.[HIGHLIGHT_PANEL_POSITION_KEY];
-    if (isValidPanelPosition(savedPosition)) {
-      highlightPanelState.position = savedPosition;
-    }
-    const savedScale = stored?.[HIGHLIGHT_PANEL_FONT_SCALE_KEY];
-    if (typeof savedScale === "number" && Number.isFinite(savedScale)) {
-      highlightPanelState.fontScale = clampPanelFontScale(savedScale);
-    }
-    applyHighlightPanelSideClasses();
-    applyHighlightPanelFontScale();
-  } catch (error) {
-    console.debug("讀取面板設定失敗", error);
-  }
-};
-
-const updateHighlightPanelTagFilters = () => {
-  if (!highlightPanelEls?.tagsContainer) return;
-  const container = highlightPanelEls.tagsContainer;
-  container.innerHTML = "";
-
-  if (!highlightPanelState.allTags.length) {
-    const hint = document.createElement("span");
-    hint.className = "hk-panel-tags-empty";
-    hint.textContent = t("panel.tagsEmpty");
-    container.appendChild(hint);
-    return;
-  }
-
-  const clearBtn = document.createElement("button");
-  clearBtn.type = "button";
-  clearBtn.className = "hk-panel-tag-chip hk-panel-tag-clear";
-  clearBtn.textContent = t("panel.tagsAll");
-  clearBtn.classList.toggle("is-active", !highlightPanelState.activeTag);
-  clearBtn.addEventListener("click", () => {
-    highlightPanelState.activeTag = null;
-    updateHighlightPanelTagFilters();
-    renderPanelViews();
-  });
-  container.appendChild(clearBtn);
-
-  highlightPanelState.allTags.forEach((tag) => {
-    const chip = document.createElement("button");
-    chip.type = "button";
-    chip.className = "hk-panel-tag-chip";
-    chip.textContent = tag;
-    chip.classList.toggle("is-active", highlightPanelState.activeTag === tag);
-    chip.addEventListener("click", () => {
-      highlightPanelState.activeTag =
-        highlightPanelState.activeTag === tag ? null : tag;
-      updateHighlightPanelTagFilters();
-      renderPanelViews();
-    });
-    container.appendChild(chip);
-  });
-};
-
-const updateSearchPageFilterOptions = () => {
-  const select = highlightPanelEls?.searchPageSelect;
-  if (!select) return;
-  const options = [];
-  const addOption = (value, label) => {
-    const option = document.createElement("option");
-    option.value = value;
-    option.textContent = label;
-    options.push(option);
-  };
-  addOption("__all__", "全部頁面");
-  const keys = Object.keys(highlightPanelState.allPages || {}).sort((a, b) =>
-    getPageDisplayName(a).localeCompare(getPageDisplayName(b))
-  );
-  keys.forEach((key) => {
-    const title = highlightPanelState.pageMeta?.[key]?.title?.trim();
-    addOption(key, title || getPageDisplayName(key));
-  });
-  select.innerHTML = "";
-  options.forEach((option) => select.appendChild(option));
-  const activeValue =
-    highlightPanelState.searchPageFilter && keys.includes(highlightPanelState.searchPageFilter)
-      ? highlightPanelState.searchPageFilter
-      : "__all__";
-  select.value = activeValue;
-  highlightPanelState.searchPageFilter =
-    activeValue === "__all__" ? null : activeValue;
-};
-
-const updateTagSuggestionDropdown = () => {
-  if (!highlightPanelEls?.tagInput || !highlightPanelEls?.suggestionDropdown)
-    return;
-  const dropdown = highlightPanelEls.suggestionDropdown;
-  const value = highlightPanelEls.tagInput.value.trim().toLowerCase();
-  dropdown.innerHTML = "";
-  if (!value) {
-    dropdown.classList.remove("is-visible");
-    return;
-  }
-  const matches = highlightPanelState.allTags.filter((tag) =>
-    tag.toLowerCase().includes(value)
-  );
-  if (!matches.length) {
-    dropdown.classList.remove("is-visible");
-    return;
-  }
-  dropdown.classList.add("is-visible");
-  matches.slice(0, 6).forEach((tag) => {
-    const item = document.createElement("button");
-    item.type = "button";
-    item.className = "hk-panel-tag-suggestion";
-    item.textContent = tag;
-    item.addEventListener("click", () => {
-      highlightPanelEls.tagInput.value = tag;
-      dropdown.classList.remove("is-visible");
-      highlightPanelEls.addTagBtn?.click();
-    });
-    dropdown.appendChild(item);
-  });
-};
-
-const setPanelStatus = (message, isError = false) => {
-  if (!highlightPanelEls?.exportStatus) return;
-  const el = highlightPanelEls.exportStatus;
-  if (panelStatusTimer) {
-    window.clearTimeout(panelStatusTimer);
-    panelStatusTimer = null;
-  }
-  el.textContent = message || "";
-  el.classList.toggle("is-error", isError);
-  if (message) {
-    panelStatusTimer = window.setTimeout(() => {
-      if (highlightPanelEls?.exportStatus) {
-        highlightPanelEls.exportStatus.textContent = "";
-        highlightPanelEls.exportStatus.classList.remove("is-error");
-      }
-    }, 2400);
-  }
-};
-
-const setArchiveStatus = (message, isError = false) => {
-  if (!highlightPanelEls?.archiveStatus) return;
-  const el = highlightPanelEls.archiveStatus;
-  if (archiveStatusTimer) {
-    window.clearTimeout(archiveStatusTimer);
-    archiveStatusTimer = null;
-  }
-  el.textContent = message || "";
-  el.classList.toggle("is-error", isError);
-  if (message) {
-    archiveStatusTimer = window.setTimeout(() => {
-      if (highlightPanelEls?.archiveStatus) {
-        highlightPanelEls.archiveStatus.textContent = "";
-        highlightPanelEls.archiveStatus.classList.remove("is-error");
-      }
-    }, 2600);
-  }
-};
-
-const updateExportButtonsState = () => {
-  const copyBtn = highlightPanelEls?.copyBtn;
-  const downloadBtn = highlightPanelEls?.downloadBtn;
-  if (!copyBtn || !downloadBtn) return;
-  const hasEntries = (highlightPanelState.currentEntries?.length ?? 0) > 0;
-  [copyBtn, downloadBtn].forEach((btn) => {
-    btn.disabled = !hasEntries;
-    btn.classList.toggle("is-disabled", !hasEntries);
-    btn.title = hasEntries
-      ? btn.textContent
-      : "無標註可匯出";
-  });
-};
-
-const deleteHighlightFromPanel = async (entry) => {
-  try {
-    const targetUrl = entry.pageUrl ?? pageKey;
-    await deleteHighlightEntry(entry.id, targetUrl);
-    if (targetUrl === pageKey) {
-      const targetEl = document.querySelector(
-        `[${HIGHLIGHT_ATTR}="${entry.id}"]`
-      );
-      if (targetEl) {
-        unwrapHighlightElement(targetEl);
-      }
-    }
-    setPanelStatus(t("ai.statusHighlightDeleted"));
-    await refreshHighlightPanelData();
-    await renderHighlightPanel();
-  } catch (error) {
-    console.debug("刪除標註失敗", error);
-    setPanelStatus(t("ai.errDeleteHighlight"), true);
-  }
-};
-
-const getCurrentPanelEntries = () => highlightPanelState.currentEntries ?? [];
-
-const buildHighlightExportEntry = (entry) => {
-  if (!entry) return null;
-  const url = entry.pageUrl || entry.url || pageKey;
-  const range = entry.range;
-  if (!url || !range) return null;
-  const payload = {
-    id: entry.id,
-    url,
-    color: toHexColor(entry.color || DEFAULT_COLOR),
-    text: entry.text ?? "",
-    note: entry.note ?? "",
-    ...(entry.kind ? { kind: entry.kind } : {}),
-    range,
-    createdAt: entry.createdAt ?? Date.now(),
-  };
-  const tags = Array.isArray(entry.tags)
-    ? entry.tags
-    : Array.isArray(entry.pageTags)
-    ? entry.pageTags
-    : null;
-  if (tags?.length) {
-    payload.tags = Array.from(
-      new Set(tags.map((tag) => String(tag).trim()).filter(Boolean))
-    );
-  }
-  const title = highlightPanelState.pageMeta[url]?.title;
-  if (title) {
-    payload.title = title;
-  }
-  return payload;
-};
-
-const exportHighlights = async (mode) => {
-  const entries = getCurrentPanelEntries();
-  if (!entries.length) {
-    setPanelStatus(t("ai.errNoHighlightExport"), true);
-    return;
-  }
-  const lines = entries.map(({ text, note }) => {
-    const trimmed = (text ?? "").trim();
-    const noteLine = note ? `（註解：${note.trim()}）` : "";
-    return [trimmed, noteLine].filter(Boolean).join(" ");
-  });
-  const payloadText = lines.join("\n\n");
-
-  if (mode === "copy" && navigator.clipboard?.writeText) {
-    try {
-      await navigator.clipboard.writeText(payloadText);
-      setPanelStatus(t("ai.statusTextCopied"));
-    } catch (error) {
-      console.debug("複製標註失敗", error);
-      setPanelStatus(t("ai.errTextCopy"), true);
-    }
-    return;
-  }
-
-  const exportEntries = entries
-    .map((entry) => buildHighlightExportEntry(entry))
-    .filter(Boolean);
-  if (!exportEntries.length) {
-    setPanelStatus(t("ai.errNoHighlightExport"), true);
-    return;
-  }
-  const payload = {
-    type: "highlight-keeper",
-    version: 1,
-    exportedAt: Date.now(),
-    total: exportEntries.length,
-    entries: exportEntries,
-  };
-  const blob = new Blob([JSON.stringify(payload, null, 2)], {
-    type: "application/json",
-  });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  const filenameBase = highlightPanelState.activeKey
-    ? getPageDisplayName(highlightPanelState.activeKey).replaceAll(/[\\/]+/g, "_")
-    : "highlights";
-  link.download = `${filenameBase}-highlights.json`;
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  URL.revokeObjectURL(url);
-  setPanelStatus(t("ai.statusJsonDownloaded"));
 };
 
 const parseImportedHighlightsPayload = (rawText) => {
@@ -2837,485 +2039,6 @@ const importHighlightsFromEntries = async (rawEntries) => {
   return normalized.length;
 };
 
-const handleImportFileChange = async (event) => {
-  const file = event.target.files?.[0];
-  if (!file) return;
-  try {
-    const text = await file.text();
-    const rawEntries = parseImportedHighlightsPayload(text);
-    if (!rawEntries.length) {
-      throw new Error(t("ai.errNoHighlightInFile"));
-    }
-    const importedCount = await importHighlightsFromEntries(rawEntries);
-    setPanelStatus(t("ai.importedCount", { count: importedCount }));
-    await refreshHighlightPanelData();
-    await renderHighlightPanel();
-    attemptRestoreHighlights();
-  } catch (error) {
-    console.debug("匯入標註失敗", error);
-    setPanelStatus(error.message || t("ai.errImportFailed"), true);
-  } finally {
-    event.target.value = "";
-  }
-};
-
-const renderPageTagEditor = async () => {
-  if (!highlightPanelEls?.pageTagSection) return;
-  const {
-    pageTagSection,
-    pageTagHint,
-    pageTagList,
-    tagInput,
-    addTagBtn,
-    suggestionDropdown,
-  } = highlightPanelEls;
-  updateTagSuggestionDropdown();
-
-  highlightPanelState.activeKey = pageKey;
-  const activeKey = pageKey;
-  const meta = highlightPanelState.pageMeta || {};
-  const currentPageTags = Array.isArray(meta[activeKey]?.tags)
-    ? meta[activeKey].tags
-    : [];
-
-  tagInput.disabled = false;
-  addTagBtn.disabled = false;
-  pageTagHint.textContent = t("panel.tagInputHint");
-
-  pageTagList.innerHTML = "";
-  pageTagList.classList.remove("is-disabled");
-
-  if (!currentPageTags.length) {
-    const empty = document.createElement("span");
-    empty.className = "hk-panel-tags-empty";
-    empty.textContent = t("panel.tagEmptyState");
-    pageTagList.appendChild(empty);
-  } else {
-    currentPageTags.forEach((tag) => {
-      const chip = document.createElement("button");
-      chip.type = "button";
-      chip.className = "hk-panel-tag-chip";
-      chip.textContent = tag;
-      chip.title = t("panel.tagRemoveTitle");
-      chip.addEventListener("click", async () => {
-        const nextTags = currentPageTags.filter((item) => item !== tag);
-        await setPageTags(activeKey, nextTags);
-        highlightPanelState.pageMeta[activeKey] = {
-          ...(highlightPanelState.pageMeta[activeKey] ?? {}),
-          tags: nextTags,
-        };
-        if (highlightPanelState.activeTag === tag) {
-          highlightPanelState.activeTag = null;
-        }
-        await refreshHighlightPanelData();
-        await renderHighlightPanel();
-      });
-      pageTagList.appendChild(chip);
-    });
-  }
-
-  const handleAddTag = async () => {
-    const value = tagInput.value.trim();
-    if (!value) return;
-    const tags = Array.from(new Set([...currentPageTags, value]));
-    await setPageTags(activeKey, tags);
-    highlightPanelState.pageMeta[activeKey] = {
-      ...(highlightPanelState.pageMeta[activeKey] ?? {}),
-      tags,
-    };
-    tagInput.value = "";
-    await refreshHighlightPanelData();
-    await renderHighlightPanel();
-    updateTagSuggestionDropdown();
-  };
-
-  addTagBtn.onclick = handleAddTag;
-  tagInput.onkeydown = (event) => {
-    if (event.key === "Enter") {
-      event.preventDefault();
-      handleAddTag();
-    }
-  };
-
-  const handleInput = () => {
-    updateTagSuggestionDropdown();
-  };
-
-  tagInput.oninput = handleInput;
-  tagInput.onfocus = handleInput;
-  tagInput.onblur = () => {
-    window.setTimeout(() => {
-      highlightPanelEls?.suggestionDropdown?.classList.remove("is-visible");
-    }, 120);
-  };
-
-  updateTagSuggestionDropdown();
-};
-
-const refreshHighlightPanelData = async () => {
-  if (!storage) {
-    highlightPanelState.allPages = { [pageKey]: [] };
-    highlightPanelState.pageMeta = {};
-    highlightPanelState.allTags = [];
-    return;
-  }
-  try {
-    const everything = await storage.get(null);
-    const storedMeta = await getPageMeta();
-    const pages = {};
-    Object.entries(everything).forEach(([key, value]) => {
-      if (isValidPageKey(key) && Array.isArray(value)) {
-        pages[key] = value;
-      }
-    });
-    if (!pages[pageKey]) {
-      pages[pageKey] = await getStoredHighlights(pageKey);
-    }
-
-    const allKeys = new Set([
-      ...Object.keys(pages),
-      ...Object.keys(storedMeta),
-    ]);
-    const combinedMeta = {};
-    const tagSet = new Set();
-    let metaChanged = false;
-
-    allKeys.forEach((url) => {
-      const existing = storedMeta[url];
-      const entryTags = (pages[url] ?? [])
-        .flatMap((entry) =>
-          Array.isArray(entry?.tags)
-            ? entry.tags
-            : parseTags(entry?.tags ?? "")
-        )
-        .map((tag) => tag.trim())
-        .filter(Boolean);
-      const metaTags = Array.isArray(existing?.tags)
-        ? existing.tags.map((tag) => tag.trim()).filter(Boolean)
-        : [];
-      const merged = Array.from(new Set([...metaTags, ...entryTags])).sort((a, b) =>
-        a.localeCompare(b)
-      );
-      merged.forEach((tag) => tagSet.add(tag));
-      combinedMeta[url] = {
-        ...(existing ?? {}),
-        tags: merged,
-      };
-      if (!combinedMeta[url].title && url === pageKey) {
-        combinedMeta[url].title = document.title || "";
-      }
-      if (
-        merged.length !== metaTags.length ||
-        merged.some((tag, idx) => tag !== metaTags[idx])
-      ) {
-        metaChanged = true;
-      }
-    });
-
-    if (metaChanged) {
-      await setPageMeta(combinedMeta);
-    }
-
-    highlightPanelState.allPages = pages;
-    highlightPanelState.pageMeta = combinedMeta;
-    highlightPanelState.allTags = Array.from(tagSet).sort((a, b) =>
-      a.localeCompare(b)
-    );
-    try {
-      const storedNotes = await chrome.storage?.local.get("hkGeneratedNotes");
-      highlightPanelState.notesByPage = storedNotes?.hkGeneratedNotes ?? {};
-    } catch (noteError) {
-      console.debug("讀取筆記快取失敗", noteError);
-      highlightPanelState.notesByPage = {};
-    }
-    if (
-      highlightPanelState.activeTag &&
-      !tagSet.has(highlightPanelState.activeTag)
-    ) {
-      highlightPanelState.activeTag = null;
-    }
-    highlightPanelState.activeKey = pageKey;
-  } catch (error) {
-    console.debug("讀取所有標註資料失敗", error);
-    const fallbackEntries = await getStoredHighlights();
-    const fallbackMeta = await getPageMeta();
-    Object.entries(fallbackMeta).forEach(([url, meta]) => {
-      if (Array.isArray(meta?.tags)) {
-        fallbackMeta[url] = {
-          ...meta,
-          tags: Array.from(new Set(meta.tags.map((tag) => tag.trim()).filter(Boolean))).sort(
-            (a, b) => a.localeCompare(b)
-          ),
-        };
-      }
-    });
-    highlightPanelState.allPages = { [pageKey]: fallbackEntries };
-    highlightPanelState.pageMeta = fallbackMeta;
-    if (!highlightPanelState.pageMeta[pageKey]) {
-      highlightPanelState.pageMeta[pageKey] = {};
-    }
-    if (!highlightPanelState.pageMeta[pageKey].title) {
-      highlightPanelState.pageMeta[pageKey].title = document.title || "";
-    }
-    const entryTags = fallbackEntries
-      .flatMap((entry) =>
-        Array.isArray(entry?.tags) ? entry.tags : parseTags(entry?.tags ?? "")
-      )
-      .filter((tag) => tag.trim().length);
-    const metaTags = Object.values(fallbackMeta)
-      .flatMap((meta) => (Array.isArray(meta?.tags) ? meta.tags : []))
-      .filter((tag) => tag.trim().length);
-    highlightPanelState.allTags = Array.from(
-      new Set([...entryTags, ...metaTags])
-    ).sort((a, b) => a.localeCompare(b));
-    try {
-      const storedNotes = await chrome.storage?.local.get("hkGeneratedNotes");
-      highlightPanelState.notesByPage = storedNotes?.hkGeneratedNotes ?? {};
-    } catch (noteError) {
-      highlightPanelState.notesByPage = {};
-    }
-    if (
-      highlightPanelState.activeTag &&
-      !highlightPanelState.allTags.includes(highlightPanelState.activeTag)
-    ) {
-      highlightPanelState.activeTag = null;
-    }
-    highlightPanelState.activeKey = pageKey;
-  }
-  updateHighlightPanelTagFilters();
-};
-
-const collectPanelEntries = (scope = "current", opts = {}) => {
-  const allPages = highlightPanelState.allPages;
-  if (!allPages) return [];
-  const pageMeta = highlightPanelState.pageMeta || {};
-  const fetchPageTags = (url) => {
-    const meta = pageMeta[url];
-    if (Array.isArray(meta?.tags)) {
-      return meta.tags;
-    }
-    return [];
-  };
-  const includeAll =
-    scope === "all" || (scope === "search-filter" && !opts.pageFilter);
-  if (includeAll) {
-    return Object.entries(allPages)
-      .filter(([url]) => (opts.pageFilter ? url === opts.pageFilter : true))
-      .flatMap(([url, items]) =>
-        items.map((entry) => ({
-          ...entry,
-          pageUrl: url,
-          pageTags: fetchPageTags(url),
-        }))
-      );
-  }
-  const targetKey =
-    scope === "current"
-      ? pageKey
-      : (typeof scope === "string" && isValidPageKey(scope) && scope) || pageKey;
-  const entries = allPages[targetKey] ?? [];
-  const pageTags = fetchPageTags(targetKey);
-  return entries.map((entry) => ({
-    ...entry,
-    pageUrl: targetKey,
-    pageTags,
-  }));
-};
-
-const createPanelEntryElement = (entry, options = {}) => {
-  const item = document.createElement("article");
-  item.className = "hk-panel-item";
-  item.setAttribute("data-highlight-id", entry.id);
-  // Color shown as a left vertical bar — see .hk-panel-item::before
-  item.style.setProperty("--hk-color", entry.color ?? DEFAULT_COLOR);
-
-  const meta = document.createElement("div");
-  meta.className = "hk-panel-meta";
-
-  const colorDot = document.createElement("span");
-  colorDot.className = "hk-panel-color";
-  colorDot.style.backgroundColor = entry.color ?? DEFAULT_COLOR;
-
-  meta.appendChild(colorDot);
-
-  if (options.showTitle) {
-    const title = document.createElement("button");
-    title.type = "button";
-    title.className = "hk-panel-entry-title";
-    const pageTitle =
-      highlightPanelState.pageMeta?.[entry.pageUrl]?.title?.trim() || "";
-    title.textContent = pageTitle || getPageDisplayName(entry.pageUrl);
-    title.addEventListener("click", () => {
-      window.open(entry.pageUrl, "_blank", "noopener");
-    });
-    meta.appendChild(title);
-  } else {
-    const pageLabel = document.createElement("span");
-    pageLabel.className = "hk-panel-page";
-    pageLabel.textContent =
-      entry.pageUrl === pageKey ? "本頁" : getPageDisplayName(entry.pageUrl);
-    meta.appendChild(pageLabel);
-  }
-
-  if (options.showUrl) {
-    const permalink = document.createElement("a");
-    permalink.className = "hk-panel-entry-url";
-    permalink.href = entry.pageUrl;
-    permalink.target = "_blank";
-    permalink.rel = "noopener";
-    permalink.textContent = entry.pageUrl.replace(/^https?:\/\//, "");
-    meta.appendChild(permalink);
-  }
-
-  const timestamp = document.createElement("span");
-  timestamp.className = "hk-panel-time";
-  timestamp.textContent = formatTimestamp(entry.createdAt);
-  meta.appendChild(timestamp);
-
-  const deleteBtn = document.createElement("button");
-  deleteBtn.type = "button";
-  deleteBtn.className = "hk-panel-delete-btn";
-  deleteBtn.textContent = t("popup.deleteColor");
-  deleteBtn.addEventListener("click", async (event) => {
-    event.stopPropagation();
-    await deleteHighlightFromPanel(entry);
-  });
-  meta.appendChild(deleteBtn);
-
-  const text = document.createElement("p");
-  text.className = "hk-panel-text";
-  text.textContent = truncateText(entry.text) || "(無文字)";
-
-  item.appendChild(meta);
-  item.appendChild(text);
-
-  const noteText = typeof entry.note === "string" ? entry.note.trim() : "";
-  if (noteText) {
-    const note = document.createElement("p");
-    note.className = "hk-panel-item-note";
-    // 註解可能有兩行（AI：重點 / 延伸：…）。分行渲染，延伸那行另外標色，
-    // 掃列表時一眼分得出「這是原文在講什麼」與「這是額外補的」。
-    const extraPrefix = t("ai.extraNotePrefix");
-    const sourcePrefix = t("ai.sourceNotePrefix");
-    const addNoteLine = (line) => {
-      const trimmed = line.trim();
-      if (!trimmed) return;
-
-      // 來源：模型憑記憶寫的，一律當成「線索」而非事實。
-      // 做成搜尋連結——我們不信任模型給的網址，但可以幫他一鍵去查。
-      if (trimmed.startsWith(sourcePrefix)) {
-        const query = trimmed.slice(sourcePrefix.length).trim();
-        if (!query) return;
-        const link = document.createElement("a");
-        link.className = "hk-note-line hk-note-line-source";
-        link.href = `https://www.google.com/search?q=${encodeURIComponent(query)}`;
-        link.target = "_blank";
-        link.rel = "noopener";
-        link.textContent = `${sourcePrefix}${query}`;
-        link.title = t("ai.sourceSearchHint");
-        link.addEventListener("click", (event) => event.stopPropagation());
-        note.appendChild(link);
-        return;
-      }
-
-      const row = document.createElement("span");
-      row.className = trimmed.startsWith(extraPrefix)
-        ? "hk-note-line hk-note-line-extra"
-        : "hk-note-line";
-      row.textContent = trimmed;
-      note.appendChild(row);
-    };
-    HkParsers.splitNoteBlocks(noteText).forEach((block) => {
-      if (block.code) note.appendChild(HkParsers.createCodeBlock(block.text));
-      else HkParsers.breakNoteLines(block.text).split("\n").forEach(addNoteLine);
-    });
-    item.appendChild(note);
-  }
-
-  if (entry.pageTags?.length && !options.hideTags) {
-    const tagsRow = document.createElement("div");
-    tagsRow.className = "hk-panel-tags-row";
-    entry.pageTags.forEach((tag) => {
-      const chip = document.createElement("span");
-      chip.className = "hk-panel-tag-chip";
-      chip.textContent = tag;
-      tagsRow.appendChild(chip);
-    });
-    item.appendChild(tagsRow);
-  }
-
-  if (entry.pageUrl === pageKey) {
-    item.addEventListener("click", () => focusHighlightElement(entry.id));
-  } else {
-    item.classList.add("is-external");
-    item.addEventListener("click", () => {
-      window.open(entry.pageUrl, "_blank", "noopener");
-    });
-  }
-
-  return item;
-};
-
-// 依目前的失聯數量，更新本頁清單上方的常駐提示。
-const updateOrphanNotice = () => {
-  const el = highlightPanelEls?.pageOrphanNotice;
-  if (!el) return;
-  if (orphanHighlightCount > 0) {
-    el.textContent = t("panel.orphanNotice", { count: orphanHighlightCount });
-    el.style.display = "block";
-  } else {
-    el.style.display = "none";
-  }
-};
-
-const renderPageEntries = (entries) => {
-  const list = highlightPanelEls?.pageList;
-  const placeholder = highlightPanelEls?.pagePlaceholder;
-  if (!list || !placeholder) return;
-  updateOrphanNotice();
-  highlightPanelState.currentEntries = entries;
-  list.innerHTML = "";
-  if (!entries.length) {
-    placeholder.style.display = "block";
-    updateExportButtonsState();
-    setPanelStatus("");
-    return;
-  }
-  placeholder.style.display = "none";
-  entries.forEach((entry) => {
-    list.appendChild(createPanelEntryElement(entry));
-  });
-  updateExportButtonsState();
-  setPanelStatus("");
-};
-
-const renderSearchEntries = (entries) => {
-  const list = highlightPanelEls?.searchList;
-  const placeholder = highlightPanelEls?.searchPlaceholder;
-  if (!list || !placeholder) return;
-  list.innerHTML = "";
-  const hasFilter =
-    Boolean(highlightPanelState.searchTerm.trim()) ||
-    Boolean(highlightPanelState.activeTag);
-  if (!entries.length) {
-    placeholder.textContent = hasFilter
-      ? "沒有符合搜尋條件的筆記。"
-      : "目前尚未有跨頁標註。";
-    placeholder.style.display = "block";
-    return;
-  }
-  placeholder.style.display = "none";
-  entries.forEach((entry) => {
-    list.appendChild(
-      createPanelEntryElement(entry, {
-        showTitle: true,
-        showUrl: true,
-        hideTags: true,
-      })
-    );
-  });
-};
-
 const focusHighlightElement = (id) => {
   if (!id) return;
   const element = document.querySelector(`[${HIGHLIGHT_ATTR}="${id}"]`);
@@ -3385,1058 +2108,6 @@ const recolorLegacyHighlights = async () => {
   return changed;
 };
 
-// 設定抽屜裡的色票管理（原本住在 popup，重做後移進面板）。
-const renderPanelPalette = () => {
-  const listEl = highlightPanelEls?.paletteList;
-  if (!listEl) return;
-  listEl.innerHTML = "";
-
-  if (!colorPalette.length) {
-    const empty = document.createElement("p");
-    empty.className = "hk-panel-palette-empty";
-    empty.textContent = t("popup.emptyPalette");
-    listEl.appendChild(empty);
-    return;
-  }
-
-  colorPalette.forEach((color, index) => {
-    const item = document.createElement("div");
-    item.className = "hk-panel-swatch-item";
-    if (color === currentColor) item.classList.add("is-active");
-
-    // 點色塊 = 設為之後畫重點的預設色
-    const useBtn = document.createElement("button");
-    useBtn.type = "button";
-    useBtn.className = "hk-panel-swatch";
-    useBtn.style.backgroundColor = color;
-    useBtn.title = t("popup.useColor", { color });
-    useBtn.addEventListener("click", async () => {
-      currentColor = color;
-      try {
-        await chrome.storage?.local.set({ hkLastColor: color });
-      } catch (error) {
-        console.debug("儲存預設顏色失敗", error);
-      }
-      renderPanelPalette();
-    });
-
-    const editInput = document.createElement("input");
-    editInput.type = "color";
-    editInput.className = "hk-panel-swatch-edit";
-    editInput.value = color;
-    editInput.title = t("popup.editColor", { color });
-    editInput.addEventListener("change", async (event) => {
-      const next = toHexColor(event.target.value);
-      const nextPalette = [...colorPalette];
-      nextPalette[index] = next;
-      await persistColorPalette(nextPalette);
-      renderPanelPalette();
-      renderHighlightMenuSwatches();
-    });
-
-    const removeBtn = document.createElement("button");
-    removeBtn.type = "button";
-    removeBtn.className = "hk-panel-swatch-remove";
-    removeBtn.textContent = "×";
-    removeBtn.title = t("popup.deleteColorTitle", { color });
-    removeBtn.addEventListener("click", async () => {
-      await persistColorPalette(colorPalette.filter((_, i) => i !== index));
-      renderPanelPalette();
-      renderHighlightMenuSwatches();
-    });
-
-    item.appendChild(useBtn);
-    item.appendChild(editInput);
-    item.appendChild(removeBtn);
-    listEl.appendChild(item);
-  });
-};
-
-const ensureHighlightPanel = () => {
-  if (highlightPanel) {
-    if (!document.body.contains(highlightPanel)) {
-      document.body.appendChild(highlightPanel);
-    }
-    return highlightPanel;
-  }
-  const panel = document.createElement("aside");
-  panel.id = HIGHLIGHT_PANEL_ID;
-  panel.className = "hk-page-panel";
-  panel.style.display = "none";
-
-  const header = document.createElement("div");
-  header.className = "hk-panel-header";
-
-  const title = document.createElement("h2");
-  title.className = "hk-panel-title";
-  title.textContent = t("panel.title");
-
-  // Font controls live in the settings drawer now
-  const fontControls = document.createElement("div");
-  fontControls.className = "hk-panel-drawer-font-row";
-
-  const fontDecreaseBtn = document.createElement("button");
-  fontDecreaseBtn.type = "button";
-  fontDecreaseBtn.className = "hk-panel-font-btn";
-  fontDecreaseBtn.setAttribute("aria-label", t("panel.fontDecreaseTitle"));
-  fontDecreaseBtn.textContent = "A−";
-  fontDecreaseBtn.addEventListener("click", (event) => {
-    event.stopPropagation();
-    adjustHighlightPanelFontScale(-PANEL_FONT_SCALE_STEP);
-  });
-
-  const fontIncreaseBtn = document.createElement("button");
-  fontIncreaseBtn.type = "button";
-  fontIncreaseBtn.className = "hk-panel-font-btn";
-  fontIncreaseBtn.setAttribute("aria-label", t("panel.fontIncreaseTitle"));
-  fontIncreaseBtn.textContent = "A+";
-  fontIncreaseBtn.addEventListener("click", (event) => {
-    event.stopPropagation();
-    adjustHighlightPanelFontScale(PANEL_FONT_SCALE_STEP);
-  });
-
-  fontControls.appendChild(fontDecreaseBtn);
-  fontControls.appendChild(fontIncreaseBtn);
-
-  const settingsBtn = document.createElement("button");
-  settingsBtn.type = "button";
-  settingsBtn.className = "hk-panel-iconbtn hk-panel-settings-btn";
-  settingsBtn.setAttribute("aria-label", t("panel.settings"));
-  settingsBtn.setAttribute("aria-expanded", "false");
-  settingsBtn.innerHTML = "&#9881;"; // ⚙
-
-  const closeBtn = document.createElement("button");
-  closeBtn.type = "button";
-  closeBtn.className = "hk-panel-close";
-  closeBtn.setAttribute("aria-label", t("panel.closePanel"));
-  closeBtn.textContent = "×";
-  closeBtn.addEventListener("click", () => closeHighlightPanel());
-
-  header.appendChild(title);
-  header.appendChild(settingsBtn);
-  header.appendChild(closeBtn);
-  header.addEventListener("pointerdown", handlePanelPointerDown);
-  header.addEventListener("pointermove", handlePanelPointerMove);
-  header.addEventListener("pointerup", handlePanelPointerEnd);
-  header.addEventListener("pointercancel", handlePanelPointerEnd);
-
-  const tabs = document.createElement("div");
-  tabs.className = "hk-panel-tabs";
-  tabs.setAttribute("role", "tablist");
-  tabs.setAttribute("aria-label", t("panel.tabsAria"));
-
-  const pageTabBtn = document.createElement("button");
-  pageTabBtn.type = "button";
-  pageTabBtn.className = "hk-panel-tab-btn";
-  pageTabBtn.id = "hk-panel-tab-page";
-  pageTabBtn.setAttribute("role", "tab");
-  pageTabBtn.setAttribute("aria-controls", "hk-panel-tabpanel-page");
-  pageTabBtn.textContent = t("panel.tabPage");
-  pageTabBtn.addEventListener("click", () => {
-    if (highlightPanelState.activeTab === "page") return;
-    highlightPanelState.activeTab = "page";
-    applyHighlightPanelTabState();
-    renderHighlightPanel().catch((error) =>
-      console.debug("重新整理標註面板失敗", error)
-    );
-  });
-
-  const searchTabBtn = document.createElement("button");
-  searchTabBtn.type = "button";
-  searchTabBtn.className = "hk-panel-tab-btn";
-  searchTabBtn.id = "hk-panel-tab-search";
-  searchTabBtn.setAttribute("role", "tab");
-  searchTabBtn.setAttribute("aria-controls", "hk-panel-tabpanel-search");
-  searchTabBtn.textContent = t("panel.tagsAll");
-  searchTabBtn.addEventListener("click", () => {
-    if (highlightPanelState.activeTab === "search") return;
-    highlightPanelState.activeTab = "search";
-    applyHighlightPanelTabState();
-    renderHighlightPanel().catch((error) =>
-      console.debug("重新整理標註面板失敗", error)
-    );
-  });
-
-  tabs.appendChild(pageTabBtn);
-  tabs.appendChild(searchTabBtn);
-
-  const pageTabPanel = document.createElement("div");
-  pageTabPanel.className = "hk-panel-tab-content hk-panel-tab-content-page";
-  pageTabPanel.id = "hk-panel-tabpanel-page";
-  pageTabPanel.setAttribute("role", "tabpanel");
-  pageTabPanel.setAttribute("aria-labelledby", pageTabBtn.id);
-
-  const searchTabPanel = document.createElement("div");
-  searchTabPanel.className = "hk-panel-tab-content hk-panel-tab-content-search";
-  searchTabPanel.id = "hk-panel-tabpanel-search";
-  searchTabPanel.setAttribute("role", "tabpanel");
-  searchTabPanel.setAttribute("aria-labelledby", searchTabBtn.id);
-
-  const searchControls = document.createElement("div");
-  searchControls.className = "hk-panel-controls";
-
-  const searchWrapper = document.createElement("label");
-  searchWrapper.className = "hk-panel-search";
-  searchWrapper.textContent = t("panel.searchHeader");
-  const searchInput = document.createElement("input");
-  searchInput.type = "search";
-  searchInput.className = "hk-panel-search-input";
-  searchInput.placeholder = t("panel.searchPlaceholder");
-  let searchDebounceTimer = null;
-  searchInput.addEventListener("input", (event) => {
-    highlightPanelState.searchTerm = event.target.value ?? "";
-    if (searchDebounceTimer) window.clearTimeout(searchDebounceTimer);
-    searchDebounceTimer = window.setTimeout(() => {
-      searchDebounceTimer = null;
-      renderPanelViews();
-    }, 150);
-  });
-  searchWrapper.appendChild(searchInput);
-  searchControls.appendChild(searchWrapper);
-
-  const tagsContainer = document.createElement("div");
-  tagsContainer.className = "hk-panel-tags";
-  searchControls.appendChild(tagsContainer);
-
-  const pageFilterSelect = document.createElement("select");
-  pageFilterSelect.className = "hk-panel-search-select";
-  pageFilterSelect.addEventListener("change", (event) => {
-    const value = event.target.value;
-    highlightPanelState.searchPageFilter =
-      value === "__all__" ? null : value || null;
-    renderPanelViews();
-  });
-  searchControls.appendChild(pageFilterSelect);
-
-  const pageTagSection = document.createElement("div");
-  pageTagSection.className = "hk-panel-page-tags";
-  // Header redundant with drawer section title — keep only the hint span
-  const pageTagHeader = document.createElement("div");
-  pageTagHeader.className = "hk-panel-page-tags-header";
-  const pageTagHint = document.createElement("span");
-  pageTagHint.className = "hk-panel-page-tags-hint";
-  pageTagHeader.appendChild(pageTagHint);
-  pageTagSection.appendChild(pageTagHeader);
-
-  const clearPageBtn = document.createElement("button");
-  clearPageBtn.type = "button";
-  clearPageBtn.className = "hk-panel-clear-page-btn";
-  clearPageBtn.textContent = t("panel.clearPage");
-  clearPageBtn.title = t("panel.clearPageTitle");
-  clearPageBtn.addEventListener("click", async () => {
-    if (!window.confirm(t("panel.clearConfirm"))) return;
-    await clearPageHighlights();
-  });
-  pageTagSection.appendChild(clearPageBtn);
-
-  const exportActions = document.createElement("div");
-  exportActions.className = "hk-panel-export-actions";
-  const copyBtn = document.createElement("button");
-  copyBtn.type = "button";
-  copyBtn.className = "hk-panel-export-btn";
-  copyBtn.textContent = t("panel.copyContent");
-  copyBtn.addEventListener("click", () => exportHighlights("copy"));
-  const downloadBtn = document.createElement("button");
-  downloadBtn.type = "button";
-  downloadBtn.className = "hk-panel-export-btn";
-  downloadBtn.textContent = t("panel.downloadJson");
-  downloadBtn.addEventListener("click", () => exportHighlights("download"));
-  const importLabel = document.createElement("label");
-  importLabel.className = "hk-panel-export-btn hk-panel-import-label";
-  importLabel.textContent = t("panel.importJson");
-  exportActions.appendChild(copyBtn);
-  exportActions.appendChild(downloadBtn);
-  exportActions.appendChild(importLabel);
-  pageTagSection.appendChild(exportActions);
-
-  const exportStatus = document.createElement("div");
-  exportStatus.className = "hk-panel-export-status";
-  exportStatus.setAttribute("role", "status");
-  exportStatus.setAttribute("aria-live", "polite");
-  pageTagSection.appendChild(exportStatus);
-
-  const importInput = document.createElement("input");
-  importInput.type = "file";
-  importInput.accept = "application/json";
-  importInput.className = "hk-panel-import-input";
-  importInput.addEventListener("click", (event) => {
-    event.target.value = "";
-  });
-  importInput.addEventListener("change", handleImportFileChange);
-  importLabel.appendChild(importInput);
-
-  const tagInputRow = document.createElement("div");
-  tagInputRow.className = "hk-panel-tag-input-row";
-  const tagInputWrapper = document.createElement("div");
-  tagInputWrapper.className = "hk-panel-tag-input-wrapper";
-
-  const tagInput = document.createElement("input");
-  tagInput.type = "text";
-  tagInput.className = "hk-panel-tag-input";
-  tagInput.placeholder = t("panel.tagInputPlaceholder");
-
-  const suggestionDropdown = document.createElement("div");
-  suggestionDropdown.className = "hk-panel-tag-suggestions";
-  suggestionDropdown.setAttribute("role", "listbox");
-  suggestionDropdown.setAttribute("aria-label", t("panel.tagSuggestions"));
-
-  tagInputWrapper.appendChild(tagInput);
-  tagInputWrapper.appendChild(suggestionDropdown);
-  tagInputRow.appendChild(tagInputWrapper);
-
-  const addTagBtn = document.createElement("button");
-  addTagBtn.type = "button";
-  addTagBtn.className = "hk-panel-tag-add";
-  addTagBtn.textContent = t("panel.tagAdd");
-  tagInputRow.appendChild(addTagBtn);
-
-  pageTagSection.appendChild(tagInputRow);
-
-  const pageTagList = document.createElement("div");
-  pageTagList.className = "hk-panel-page-tag-list";
-  pageTagSection.appendChild(pageTagList);
-
-  const pageArchiveSection = document.createElement("div");
-  pageArchiveSection.className = "hk-panel-archive";
-  const pageArchiveHint = document.createElement("p");
-  pageArchiveHint.className = "hk-panel-archive-hint";
-  pageArchiveHint.textContent = t("panel.archivePageHint");
-  const pageArchiveActions = document.createElement("div");
-  pageArchiveActions.className = "hk-panel-archive-actions";
-  const archiveCopyBtn = document.createElement("button");
-  archiveCopyBtn.type = "button";
-  archiveCopyBtn.className = "hk-panel-export-btn";
-  archiveCopyBtn.textContent = t("panel.archiveCopy");
-  archiveCopyBtn.addEventListener("click", () => exportHighlights("copy"));
-  const archiveDownloadBtn = document.createElement("button");
-  archiveDownloadBtn.type = "button";
-  archiveDownloadBtn.className = "hk-panel-export-btn";
-  archiveDownloadBtn.textContent = t("panel.archiveDownload");
-  archiveDownloadBtn.addEventListener("click", () => exportHighlights("download"));
-  const archiveImportLabel = document.createElement("label");
-  archiveImportLabel.className = "hk-panel-export-btn hk-panel-import-label";
-  archiveImportLabel.textContent = t("panel.archiveImport");
-  const archiveImportInput = document.createElement("input");
-  archiveImportInput.type = "file";
-  archiveImportInput.accept = "application/json";
-  archiveImportInput.className = "hk-panel-import-input";
-  archiveImportInput.addEventListener("click", (event) => {
-    event.target.value = "";
-  });
-  archiveImportInput.addEventListener("change", handleImportFileChange);
-  archiveImportLabel.appendChild(archiveImportInput);
-  pageArchiveActions.appendChild(archiveCopyBtn);
-  pageArchiveActions.appendChild(archiveDownloadBtn);
-  pageArchiveActions.appendChild(archiveImportLabel);
-  const archiveSection = document.createElement("div");
-  archiveSection.className = "hk-panel-archive";
-  const archiveHint = document.createElement("p");
-  archiveHint.className = "hk-panel-archive-hint";
-  archiveHint.textContent = t("panel.archiveAllHint");
-  const archiveButtons = document.createElement("div");
-  archiveButtons.className = "hk-panel-archive-actions";
-  const archiveAllDownloadBtn = document.createElement("button");
-  archiveAllDownloadBtn.type = "button";
-  archiveAllDownloadBtn.className = "hk-panel-export-btn";
-  archiveAllDownloadBtn.textContent = t("panel.archiveAllDownload");
-  archiveAllDownloadBtn.addEventListener("click", handleDownloadAllHighlights);
-  const archiveAllImportLabel = document.createElement("label");
-  archiveAllImportLabel.className = "hk-panel-export-btn hk-panel-import-label";
-  archiveAllImportLabel.textContent = t("panel.archiveAllImport");
-  const archiveAllImportInput = document.createElement("input");
-  archiveAllImportInput.type = "file";
-  archiveAllImportInput.accept = "application/json";
-  archiveAllImportInput.multiple = true;
-  archiveAllImportInput.className = "hk-panel-import-input";
-  archiveAllImportInput.addEventListener("click", (event) => {
-    event.target.value = "";
-  });
-  archiveAllImportInput.addEventListener("change", handleBulkImportChange);
-  archiveAllImportLabel.appendChild(archiveAllImportInput);
-  archiveButtons.appendChild(archiveAllDownloadBtn);
-  archiveButtons.appendChild(archiveAllImportLabel);
-  const archiveStatus = document.createElement("div");
-  archiveStatus.className = "hk-panel-export-status";
-  archiveStatus.setAttribute("role", "status");
-  archiveStatus.setAttribute("aria-live", "polite");
-  pageArchiveSection.appendChild(pageArchiveHint);
-  pageArchiveSection.appendChild(pageArchiveActions);
-  archiveSection.appendChild(archiveHint);
-  archiveSection.appendChild(archiveButtons);
-  archiveSection.appendChild(archiveStatus);
-
-  const aiSettingsSection = document.createElement("section");
-  aiSettingsSection.className = "hk-panel-ai-settings";
-
-  // ── Shared settings ──────────────────────────────────
-  const aiConfigBlock = document.createElement("div");
-  aiConfigBlock.className = "hk-panel-ai-config-block";
-
-  const providerField = document.createElement("div");
-  providerField.className = "hk-panel-ai-field";
-  const providerLabel = document.createElement("label");
-  providerLabel.className = "hk-panel-ai-label";
-  const providerSelectId = "hk-panel-ai-provider";
-  providerLabel.setAttribute("for", providerSelectId);
-  providerLabel.textContent = t("panel.providerLabel");
-  const aiProviderSelect = document.createElement("select");
-  aiProviderSelect.id = providerSelectId;
-  aiProviderSelect.className = "hk-panel-ai-select";
-  [
-    ["chatgpt", t("provider.chatgptWeb")],
-    ["gemini-web", t("provider.geminiWeb")],
-    ["openai", "OpenAI API"],
-    ["gemini", "Google Gemini API"],
-  ].forEach(([value, label]) => {
-    const option = document.createElement("option");
-    option.value = value;
-    option.textContent = label;
-    aiProviderSelect.appendChild(option);
-  });
-  providerField.appendChild(providerLabel);
-  providerField.appendChild(aiProviderSelect);
-  aiConfigBlock.appendChild(providerField);
-
-  const modelField = document.createElement("div");
-  modelField.className = "hk-panel-ai-field";
-  const modelLabel = document.createElement("label");
-  const modelSelectId = "hk-panel-ai-model";
-  modelLabel.setAttribute("for", modelSelectId);
-  modelLabel.className = "hk-panel-ai-label";
-  modelLabel.textContent = t("panel.modelLabel");
-  const aiModelSelect = document.createElement("select");
-  aiModelSelect.id = modelSelectId;
-  aiModelSelect.className = "hk-panel-ai-select";
-  modelField.appendChild(modelLabel);
-  modelField.appendChild(aiModelSelect);
-  aiConfigBlock.appendChild(modelField);
-
-  const aiKeyGroupsContainer = document.createElement("div");
-  aiKeyGroupsContainer.className = "hk-panel-ai-key-groups";
-
-  const openaiGroup = document.createElement("div");
-  openaiGroup.className = "hk-panel-ai-key-group";
-  openaiGroup.dataset.provider = "openai";
-  const openaiLabel = document.createElement("label");
-  const openaiInputId = "hk-panel-ai-openai-key";
-  openaiLabel.setAttribute("for", openaiInputId);
-  openaiLabel.textContent = "OpenAI API Key";
-  const openaiInput = document.createElement("input");
-  openaiInput.type = "password";
-  openaiInput.id = openaiInputId;
-  openaiInput.className = "hk-panel-ai-input";
-  openaiInput.placeholder = "sk-...";
-  openaiInput.autocomplete = "off";
-  openaiGroup.appendChild(openaiLabel);
-  openaiGroup.appendChild(openaiInput);
-  openaiGroup.hidden = true;
-
-  const geminiGroup = document.createElement("div");
-  geminiGroup.className = "hk-panel-ai-key-group";
-  geminiGroup.dataset.provider = "gemini";
-  const geminiLabel = document.createElement("label");
-  const geminiInputId = "hk-panel-ai-gemini-key";
-  geminiLabel.setAttribute("for", geminiInputId);
-  geminiLabel.textContent = "Gemini API Key";
-  const geminiInput = document.createElement("input");
-  geminiInput.type = "password";
-  geminiInput.id = geminiInputId;
-  geminiInput.className = "hk-panel-ai-input";
-  geminiInput.placeholder = "AIza...";
-  geminiInput.autocomplete = "off";
-  geminiGroup.appendChild(geminiLabel);
-  geminiGroup.appendChild(geminiInput);
-  geminiGroup.hidden = true;
-
-  const chatgptGroup = document.createElement("div");
-  chatgptGroup.className = "hk-panel-ai-key-group";
-  chatgptGroup.dataset.provider = "web";
-  const chatgptInfo = document.createElement("p");
-  chatgptInfo.className = "hk-panel-ai-chatgpt-info";
-  chatgptInfo.textContent = t("panel.chatgptInfo");
-  chatgptGroup.appendChild(chatgptInfo);
-  chatgptGroup.hidden = true;
-
-  aiKeyGroupsContainer.appendChild(openaiGroup);
-  aiKeyGroupsContainer.appendChild(geminiGroup);
-  aiKeyGroupsContainer.appendChild(chatgptGroup);
-  aiConfigBlock.appendChild(aiKeyGroupsContainer);
-  aiSettingsSection.appendChild(aiConfigBlock);
-
-  // status (shared)
-  // status banner — promoted to top of panel so users always see it
-  const aiStatus = document.createElement("div");
-  aiStatus.className = "hk-panel-ai-status hk-panel-status-banner";
-  aiStatus.setAttribute("role", "status");
-  aiStatus.setAttribute("aria-live", "polite");
-
-  // ── 自動畫重點 block ─────────────────────────────────
-  const aiHighlightBlock = document.createElement("div");
-  aiHighlightBlock.className = "hk-panel-ai-block hk-panel-ai-hl-block";
-
-  const aiHlHead = document.createElement("div");
-  aiHlHead.className = "hk-panel-ai-block-head";
-  const aiHlTitle = document.createElement("span");
-  aiHlTitle.className = "hk-panel-ai-block-title";
-  aiHlTitle.textContent = t("panel.autoHighlightTitle");
-  const aiHlDesc = document.createElement("p");
-  aiHlDesc.className = "hk-panel-ai-block-desc";
-  aiHlDesc.textContent = t("panel.autoHighlightDesc");
-  aiHlHead.appendChild(aiHlTitle);
-  aiHlHead.appendChild(aiHlDesc);
-
-  const autoHighlightPromptField = document.createElement("div");
-  autoHighlightPromptField.className = "hk-panel-ai-field";
-  const autoHighlightPromptLabel = document.createElement("label");
-  const autoHighlightPromptTextareaId = "hk-panel-ai-auto-highlight-prompt";
-  autoHighlightPromptLabel.setAttribute("for", autoHighlightPromptTextareaId);
-  autoHighlightPromptLabel.className = "hk-panel-ai-label";
-  autoHighlightPromptLabel.textContent = "Prompt";
-  const autoHighlightPromptTextarea = document.createElement("textarea");
-  autoHighlightPromptTextarea.id = autoHighlightPromptTextareaId;
-  autoHighlightPromptTextarea.className = "hk-panel-ai-textarea";
-  autoHighlightPromptTextarea.rows = 3;
-  autoHighlightPromptField.appendChild(autoHighlightPromptLabel);
-  autoHighlightPromptField.appendChild(autoHighlightPromptTextarea);
-
-  // Category editor
-  const catField = document.createElement("div");
-  catField.className = "hk-panel-ai-field";
-  const catLabel = document.createElement("label");
-  catLabel.className = "hk-panel-ai-label";
-  catLabel.textContent = t("panel.categoryLabel");
-  const catList = document.createElement("div");
-  catList.className = "hk-panel-ai-cat-list";
-  const catAddBtn = document.createElement("button");
-  catAddBtn.type = "button";
-  catAddBtn.className = "hk-panel-ai-cat-add";
-  catAddBtn.textContent = t("panel.addCategory");
-  catAddBtn.addEventListener("click", () => {
-    if (!Array.isArray(aiSettings.categories)) aiSettings.categories = [];
-    aiSettings.categories.push({ name: "新分類", color: "#a8a8a8" });
-    persistAISettings();
-    renderCategoryList();
-  });
-  const catResetBtn = document.createElement("button");
-  catResetBtn.type = "button";
-  catResetBtn.className = "hk-panel-ai-cat-reset";
-  catResetBtn.textContent = t("panel.resetCategories");
-  catResetBtn.addEventListener("click", () => {
-    aiSettings.categories = getDefaultCategories();
-    persistAISettings();
-    renderCategoryList();
-  });
-  catField.appendChild(catLabel);
-  catField.appendChild(catList);
-  catField.appendChild(catAddBtn);
-  catField.appendChild(catResetBtn);
-
-  // Options row
-  const hlOptionsRow = document.createElement("div");
-  hlOptionsRow.className = "hk-panel-ai-options-row";
-  const previewCheckLabel = document.createElement("label");
-  previewCheckLabel.className = "hk-panel-ai-check-row";
-  const previewCheckbox = document.createElement("input");
-  previewCheckbox.type = "checkbox";
-  previewCheckbox.addEventListener("change", (e) => {
-    aiSettings.usePreview = e.target.checked;
-    persistAISettings();
-  });
-  previewCheckLabel.appendChild(previewCheckbox);
-  previewCheckLabel.append("先預覽再確認");
-  const selOnlyCheckLabel = document.createElement("label");
-  selOnlyCheckLabel.className = "hk-panel-ai-check-row";
-  const selOnlyCheckbox = document.createElement("input");
-  selOnlyCheckbox.type = "checkbox";
-  selOnlyCheckbox.addEventListener("change", (e) => {
-    aiSettings.selectionOnly = e.target.checked;
-    persistAISettings();
-  });
-  selOnlyCheckLabel.appendChild(selOnlyCheckbox);
-  selOnlyCheckLabel.append("只標選取的文字");
-
-  // 延伸補充：Prompt 會多要一個「===延伸===」區塊，接在摘要後面。
-  const deepCheckLabel = document.createElement("label");
-  deepCheckLabel.className = "hk-panel-ai-check-row";
-  deepCheckLabel.title = t("panel.deepResearchHint");
-  const deepCheckbox = document.createElement("input");
-  deepCheckbox.type = "checkbox";
-  deepCheckbox.addEventListener("change", (e) => {
-    aiSettings.deepResearch = e.target.checked;
-    persistAISettings();
-  });
-  deepCheckLabel.appendChild(deepCheckbox);
-  deepCheckLabel.append(t("panel.deepResearch"));
-
-  hlOptionsRow.appendChild(previewCheckLabel);
-  hlOptionsRow.appendChild(selOnlyCheckLabel);
-  hlOptionsRow.appendChild(deepCheckLabel);
-
-  aiHighlightBlock.appendChild(aiHlHead);
-  aiHighlightBlock.appendChild(catField);
-  aiHighlightBlock.appendChild(autoHighlightPromptField);
-  aiHighlightBlock.appendChild(hlOptionsRow);
-  aiSettingsSection.appendChild(aiHighlightBlock);
-
-  // ── AI 摘要筆記 block ────────────────────────────────
-  const aiNoteGenBlock = document.createElement("div");
-  aiNoteGenBlock.className = "hk-panel-ai-block hk-panel-ai-note-gen-block";
-
-  const aiNoteGenHead = document.createElement("div");
-  aiNoteGenHead.className = "hk-panel-ai-block-head";
-  const aiNoteGenTitle = document.createElement("span");
-  aiNoteGenTitle.className = "hk-panel-ai-block-title";
-  aiNoteGenTitle.textContent = t("panel.noteSummaryTitle");
-  const aiNoteGenDesc = document.createElement("p");
-  aiNoteGenDesc.className = "hk-panel-ai-block-desc";
-  aiNoteGenDesc.textContent = t("panel.noteSummaryDesc");
-  aiNoteGenHead.appendChild(aiNoteGenTitle);
-  aiNoteGenHead.appendChild(aiNoteGenDesc);
-
-  const promptField = document.createElement("div");
-  promptField.className = "hk-panel-ai-field";
-  const promptLabel = document.createElement("label");
-  const promptTextareaId = "hk-panel-ai-prompt";
-  promptLabel.setAttribute("for", promptTextareaId);
-  promptLabel.className = "hk-panel-ai-label";
-  promptLabel.textContent = "Prompt";
-  const promptTextarea = document.createElement("textarea");
-  promptTextarea.id = promptTextareaId;
-  promptTextarea.className = "hk-panel-ai-textarea";
-  promptTextarea.rows = 4;
-  promptField.appendChild(promptLabel);
-  promptField.appendChild(promptTextarea);
-
-  aiNoteGenBlock.appendChild(aiNoteGenHead);
-  aiNoteGenBlock.appendChild(promptField);
-  aiSettingsSection.appendChild(aiNoteGenBlock);
-
-  // 失聯（orphan）標註提示：重整後找不到對應文字時常駐顯示在本頁清單上方。
-  const pageOrphanNotice = document.createElement("div");
-  pageOrphanNotice.className = "hk-panel-orphan-notice";
-  pageOrphanNotice.style.display = "none";
-
-  const pageList = document.createElement("div");
-  pageList.className = "hk-panel-list hk-panel-page-list";
-
-  const pagePlaceholder = document.createElement("p");
-  pagePlaceholder.className = "hk-panel-placeholder";
-  pagePlaceholder.textContent = t("panel.emptyPage");
-
-  const searchList = document.createElement("div");
-  searchList.className = "hk-panel-list hk-panel-search-list";
-
-  const searchPlaceholder = document.createElement("p");
-  searchPlaceholder.className = "hk-panel-placeholder";
-  searchPlaceholder.textContent = t("panel.emptySearch");
-
-  // 閱讀內容與 AI 流程都在側欄；這裡只放入口，面板專注在工具。
-  const toolCard = document.createElement("div");
-  toolCard.className = "hk-tool-card";
-
-  const openGuideBtn = document.createElement("button");
-  openGuideBtn.type = "button";
-  openGuideBtn.className = "hk-tool-open-guide";
-  openGuideBtn.textContent = t("panel.openGuide");
-  openGuideBtn.addEventListener("click", async () => {
-    try {
-      const runtime = globalThis.chrome?.runtime;
-      if (!runtime?.id) throw new Error(t("sidebar.settingsError"));
-      const result = await runtime.sendMessage({ type: "OPEN_SIDE_PANEL" });
-      if (!result?.success) throw new Error(result?.error || t("sidebar.settingsError"));
-    } catch (error) {
-      setAiPanelStatus(error?.message || t("sidebar.settingsError"), true);
-    }
-  });
-
-  toolCard.appendChild(openGuideBtn);
-  toolCard.appendChild(aiStatus);
-
-  // ── 色票管理（原本在 popup，重做後放進設定抽屜）────────
-  const paletteSection = document.createElement("div");
-  paletteSection.className = "hk-panel-palette";
-
-  const paletteList = document.createElement("div");
-  paletteList.className = "hk-panel-palette-list";
-
-  const paletteAddRow = document.createElement("div");
-  paletteAddRow.className = "hk-panel-palette-add";
-
-  const paletteAddInput = document.createElement("input");
-  paletteAddInput.type = "color";
-  paletteAddInput.className = "hk-panel-palette-input";
-  paletteAddInput.value = toHexColor(currentColor || DEFAULT_COLOR);
-
-  const paletteAddBtn = document.createElement("button");
-  paletteAddBtn.type = "button";
-  paletteAddBtn.className = "hk-panel-palette-add-btn";
-  paletteAddBtn.textContent = t("popup.addToPalette");
-  paletteAddBtn.addEventListener("click", async () => {
-    const color = toHexColor(paletteAddInput.value);
-    if (colorPalette.includes(color)) {
-      setAiPanelStatus(t("popup.statusDuplicate"), true);
-      return;
-    }
-    await persistColorPalette([...colorPalette, color]);
-    currentColor = color;
-    try {
-      await chrome.storage?.local.set({ hkLastColor: color });
-    } catch (error) {
-      console.debug("儲存預設顏色失敗", error);
-    }
-    renderPanelPalette();
-    renderHighlightMenuSwatches();
-  });
-
-  // 既有標註仍留著舊的飽和色 → 一鍵重上色（動到資料，先確認）。
-  const recolorBtn = document.createElement("button");
-  recolorBtn.type = "button";
-  recolorBtn.className = "hk-panel-palette-recolor";
-  recolorBtn.textContent = t("panel.recolorLegacy");
-  recolorBtn.title = t("panel.recolorLegacyHint");
-  recolorBtn.addEventListener("click", async () => {
-    if (!window.confirm(t("panel.recolorConfirm"))) return;
-    recolorBtn.disabled = true;
-    try {
-      const count = await recolorLegacyHighlights();
-      setAiPanelStatus(
-        count
-          ? t("panel.recolorDone", { count })
-          : t("panel.recolorNone"),
-        !count
-      );
-      if (count) await refreshHighlightPanelIfVisible();
-    } catch (error) {
-      setAiPanelStatus(error?.message || t("ai.errStorageAccess"), true);
-    } finally {
-      recolorBtn.disabled = false;
-    }
-  });
-
-  paletteAddRow.appendChild(paletteAddInput);
-  paletteAddRow.appendChild(paletteAddBtn);
-  paletteSection.appendChild(paletteList);
-  paletteSection.appendChild(paletteAddRow);
-  paletteSection.appendChild(recolorBtn);
-
-  // ── Settings drawer (overlay, slides over the panel body) ─
-  const drawer = document.createElement("div");
-  drawer.className = "hk-panel-drawer";
-  drawer.setAttribute("role", "region");
-  drawer.setAttribute("aria-label", t("panel.settingsTitle"));
-
-  const drawerHeader = document.createElement("div");
-  drawerHeader.className = "hk-panel-drawer-header";
-
-  const drawerTitle = document.createElement("h3");
-  drawerTitle.className = "hk-panel-drawer-title";
-  drawerTitle.textContent = t("panel.settingsTitle");
-
-  const drawerCloseBtn = document.createElement("button");
-  drawerCloseBtn.type = "button";
-  drawerCloseBtn.className = "hk-panel-close";
-  drawerCloseBtn.setAttribute("aria-label", t("panel.closeSettings"));
-  drawerCloseBtn.textContent = "×";
-
-  drawerHeader.appendChild(drawerTitle);
-  drawerHeader.appendChild(drawerCloseBtn);
-
-  const drawerBody = document.createElement("div");
-  drawerBody.className = "hk-panel-drawer-body";
-
-  const makeDrawerSection = (titleText, ...children) => {
-    const section = document.createElement("section");
-    section.className = "hk-panel-drawer-section";
-    if (titleText) {
-      const h = document.createElement("h4");
-      h.className = "hk-panel-drawer-section-title";
-      h.textContent = titleText;
-      section.appendChild(h);
-    }
-    children.forEach((c) => c && section.appendChild(c));
-    return section;
-  };
-
-  const displaySection = makeDrawerSection("顯示", fontControls);
-  const paletteSectionWrap = makeDrawerSection(
-    t("popup.paletteTitle"),
-    paletteSection
-  );
-  const pageToolsSection = makeDrawerSection("本頁工具", pageTagSection);
-  const pageArchiveSectionWrap = makeDrawerSection("本頁備份", pageArchiveSection);
-  const allArchiveSectionWrap = makeDrawerSection("全部備份", archiveSection);
-  const aiSettingsWrap = makeDrawerSection("AI 服務", aiSettingsSection);
-
-  drawerBody.appendChild(displaySection);
-  drawerBody.appendChild(paletteSectionWrap);
-  drawerBody.appendChild(pageToolsSection);
-  drawerBody.appendChild(pageArchiveSectionWrap);
-  drawerBody.appendChild(allArchiveSectionWrap);
-  drawerBody.appendChild(aiSettingsWrap);
-
-  drawer.appendChild(drawerHeader);
-  drawer.appendChild(drawerBody);
-
-  const toggleDrawer = (open) => {
-    const isOpen = typeof open === "boolean" ? open : !drawer.classList.contains("is-open");
-    drawer.classList.toggle("is-open", isOpen);
-    settingsBtn.setAttribute("aria-expanded", isOpen ? "true" : "false");
-  };
-  settingsBtn.addEventListener("click", () => toggleDrawer());
-  drawerCloseBtn.addEventListener("click", () => toggleDrawer(false));
-
-  // ── Assemble panel ─────────────────────────────────────
-  panel.appendChild(header);
-  panel.appendChild(toolCard);
-  panel.appendChild(tabs);
-  pageTabPanel.appendChild(pageOrphanNotice);
-  pageTabPanel.appendChild(pageList);
-  pageTabPanel.appendChild(pagePlaceholder);
-  searchTabPanel.appendChild(searchControls);
-  searchTabPanel.appendChild(searchList);
-  searchTabPanel.appendChild(searchPlaceholder);
-  panel.appendChild(pageTabPanel);
-  panel.appendChild(searchTabPanel);
-  panel.appendChild(drawer);
-
-  highlightPanel = panel;
-  highlightPanelEls = {
-    container: panel,
-    dragHandle: header,
-    settingsBtn,
-    drawer,
-    drawerCloseBtn,
-    toggleDrawer,
-    paletteList,
-    paletteAddInput,
-    tabs,
-    pageList,
-    pagePlaceholder,
-    pageOrphanNotice,
-    searchList,
-    searchPlaceholder,
-    searchInput,
-    tagsContainer,
-    searchPageSelect: pageFilterSelect,
-    pageTagSection,
-    pageTagHint,
-    copyBtn,
-    downloadBtn,
-    tagInput,
-    addTagBtn,
-    suggestionDropdown,
-    pageTagList,
-    exportStatus,
-    archiveStatus,
-    aiSettingsSection,
-    aiProviderSelect,
-    aiModelSelect,
-    aiPromptField: promptTextarea,
-    aiAutoHighlightPromptField: autoHighlightPromptTextarea,
-    aiOpenaiKeyInput: openaiInput,
-    aiGeminiKeyInput: geminiInput,
-    aiKeyGroups: [openaiGroup, geminiGroup, chatgptGroup],
-    aiWebInfo: chatgptInfo,
-    aiStatus,
-    aiCatList: catList,
-    aiPreviewCheckbox: previewCheckbox,
-    aiSelOnlyCheckbox: selOnlyCheckbox,
-    aiDeepResearchCheckbox: deepCheckbox,
-    fontControls: {
-      decrease: fontDecreaseBtn,
-      increase: fontIncreaseBtn,
-    },
-    tabButtons: {
-      page: pageTabBtn,
-      search: searchTabBtn,
-    },
-    tabPanels: {
-      page: pageTabPanel,
-      search: searchTabPanel,
-    },
-  };
-
-  aiProviderSelect.addEventListener("change", (event) => {
-    const v = event.target.value;
-    const value = ["gemini", "chatgpt", "gemini-web"].includes(v) ? v : "openai";
-    aiSettings.provider = value;
-    populateAiModelSelect();
-    updateAiKeyVisibility();
-    persistAISettings();
-  });
-
-  aiModelSelect.addEventListener("change", (event) => {
-    if (aiSettings.provider === "openai") {
-      aiSettings.openaiModel = event.target.value;
-    } else {
-      aiSettings.geminiModel = event.target.value;
-    }
-    persistAISettings();
-  });
-
-  openaiInput.addEventListener("input", (event) => {
-    aiSettings.openaiKey = event.target.value;
-    schedulePersistAISettings();
-  });
-
-  geminiInput.addEventListener("input", (event) => {
-    aiSettings.geminiKey = event.target.value;
-    schedulePersistAISettings();
-  });
-
-  promptTextarea.addEventListener("input", (event) => {
-    aiSettings.prompt = event.target.value;
-    schedulePersistAISettings();
-  });
-
-  autoHighlightPromptTextarea.addEventListener("input", (event) => {
-    aiSettings.autoHighlightPrompt = event.target.value;
-    schedulePersistAISettings();
-  });
-
-  document.body.appendChild(panel);
-  applyHighlightPanelSideClasses();
-  applyHighlightPanelTabState();
-  updateExportButtonsState();
-  applyAiSettingsToUI();
-  applyHighlightPanelFontScale();
-  renderPanelPalette();
-  refreshPaletteFromStorage()
-    .then(() => renderPanelPalette())
-    .catch(() => {});
-  setAiPanelStatus("");
-  return panel;
-};
-
-// View-only pass: renders lists from cached state without touching storage.
-// Used for search keystrokes / filter changes, where re-reading all of
-// chrome.storage on every input made the panel feel sluggish.
-const renderPanelViews = () => {
-  if (!highlightPanelEls) return;
-
-  const pageEntries = collectPanelEntries("current").sort(
-    (a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0)
-  );
-  renderPageEntries(pageEntries);
-
-  const searchTerm = highlightPanelState.searchTerm.trim().toLowerCase();
-  const activeTag = highlightPanelState.activeTag;
-  const searchEntries = collectPanelEntries("all", {
-    pageFilter: highlightPanelState.searchPageFilter,
-  })
-    .filter((entry) => {
-      const tags = Array.isArray(entry.pageTags) ? entry.pageTags : [];
-      const matchesTag = !activeTag || tags.includes(activeTag);
-      if (!matchesTag) return false;
-      if (!searchTerm) return true;
-      const haystacks = [entry.text, entry.note, entry.pageUrl, tags.join(" ")]
-        .filter(Boolean)
-        .map((value) => String(value).toLowerCase());
-      return haystacks.some((text) => text.includes(searchTerm));
-    })
-    .sort((a, b) => (b.createdAt ?? 0) - (a.createdAt ?? 0));
-  renderSearchEntries(searchEntries);
-
-  const searchInputEl = highlightPanelEls?.searchInput;
-  if (searchInputEl && searchInputEl.value !== highlightPanelState.searchTerm) {
-    searchInputEl.value = highlightPanelState.searchTerm;
-  }
-
-  applyHighlightPanelTabState();
-};
-
-const renderHighlightPanel = async () => {
-  ensureHighlightPanel();
-  if (!highlightPanelEls) return;
-
-  highlightPanelState.activeKey = pageKey;
-
-  await refreshHighlightPanelData();
-  applyHighlightPanelSideClasses();
-  await renderPageTagEditor();
-  updateHighlightPanelTagFilters();
-  updateSearchPageFilterOptions();
-  renderPanelViews();
-};
-
-// Coalesces storage-change re-renders into one render per burst.
-const schedulePanelRefresh = () => {
-  if (!highlightPanelVisible || panelRefreshSuppressed) return;
-  if (panelRefreshDebounceTimer) window.clearTimeout(panelRefreshDebounceTimer);
-  panelRefreshDebounceTimer = window.setTimeout(() => {
-    panelRefreshDebounceTimer = null;
-    if (!highlightPanelVisible || panelRefreshSuppressed) return;
-    renderHighlightPanel().catch((error) =>
-      console.debug("重新整理標註面板失敗", error)
-    );
-  }, 180);
-};
-
-const openHighlightPanel = async (options = {}) => {
-  ensureHighlightPanel();
-  if (panelPreferencesPromise) {
-    try {
-      await panelPreferencesPromise;
-    } catch (error) {
-      console.debug("載入面板設定失敗:", error);
-    }
-  }
-  const { view } = options ?? {};
-  applyHighlightPanelSideClasses();
-
-  if (view === "settings") {
-    highlightPanelEls?.toggleDrawer?.(true);
-  } else if (view === "search") {
-    highlightPanelState.activeTab = "search";
-  } else if (view === "highlights" || view === "page") {
-    highlightPanelState.activeTab = "page";
-  }
-
-  highlightPanelVisible = true;
-  highlightPanel.style.display = "flex";
-  highlightPanel.setAttribute("aria-hidden", "false");
-  await renderHighlightPanel();
-  return true;
-};
-
-const closeHighlightPanel = () => {
-  if (!highlightPanel) return false;
-  highlightPanelVisible = false;
-  highlightPanel.style.display = "none";
-  highlightPanel.setAttribute("aria-hidden", "true");
-  return true;
-};
-
-// 語言切換時整個重建面板，讓所有 JS 建立的標籤跟著新語言；保留開啟狀態。
-const rebuildHighlightPanelForLang = () => {
-  if (!highlightPanel) return;
-  const wasVisible = highlightPanelVisible;
-  try {
-    highlightPanel.remove();
-  } catch (_e) {}
-  highlightPanel = null;
-  highlightPanelEls = null;
-  if (wasVisible) {
-    openHighlightPanel().catch((error) =>
-      console.debug("語言切換重建面板失敗", error)
-    );
-  }
-};
-
-const toggleHighlightPanel = async () => {
-  if (highlightPanelVisible) {
-    closeHighlightPanel();
-    return false;
-  }
-  await openHighlightPanel();
-  return true;
-};
-
-const refreshHighlightPanelIfVisible = async () => {
-  if (!highlightPanelVisible) return;
-  await renderHighlightPanel();
-};
-
 const applyColorChange = async (color) => {
   if (!activeHighlight || !activeHighlightId) return;
   const id = activeHighlightId;
@@ -4457,7 +2128,6 @@ const applyColorChange = async (color) => {
       console.debug("更新預設 highlight 顏色失敗", storageError);
     }
     if (stillSelected()) setHighlightMenuStatus(t("menu.colorUpdated"));
-    if (source === pageKey) await refreshHighlightPanelIfVisible();
   } catch (error) {
     console.debug("更新 highlight 顏色失敗", error);
     if (stillSelected()) setHighlightMenuStatus(t("menu.colorUpdateFailed"), true);
@@ -4481,7 +2151,6 @@ const handleSaveNote = async () => {
       field.value = trimmedNote;
       setHighlightMenuStatus(t("menu.noteSaved"));
     }
-    if (source === pageKey) await refreshHighlightPanelIfVisible();
   } catch (error) {
     console.debug("儲存 highlight 註解失敗", error);
     if (sameDraft()) setHighlightMenuStatus(t("menu.noteSaveFailed"), true);
@@ -4496,8 +2165,6 @@ const handleDeleteHighlight = async () => {
   unwrapHighlightElement(elementToRemove);
   try {
     await deleteHighlightEntry(idToRemove);
-    await refreshHighlightPanelIfVisible();
-    updateTagSuggestionDropdown();
   } catch (error) {
     console.debug("刪除 highlight 失敗", error);
   }
@@ -4719,7 +2386,6 @@ const updateCurrentColor = async () => {
 
 loadPalette();
 updateCurrentColor();
-panelPreferencesPromise = loadPanelPreferences();
 loadAISettings();
 
 chrome.storage?.onChanged.addListener((changes, areaName) => {
@@ -4739,44 +2405,15 @@ chrome.storage?.onChanged.addListener((changes, areaName) => {
     } else {
       currentColor = DEFAULT_COLOR;
     }
-    renderPanelPalette();
   }
   if (changes.hkColorPalette) {
     setColorPaletteState(changes.hkColorPalette.newValue);
-    renderPanelPalette();
-  }
-  if (changes[HIGHLIGHT_PANEL_POSITION_KEY]) {
-    const nextPosition = changes[HIGHLIGHT_PANEL_POSITION_KEY].newValue;
-    highlightPanelState.position = isValidPanelPosition(nextPosition)
-      ? nextPosition
-      : null;
-    applyHighlightPanelSideClasses();
-  }
-  if (changes[HIGHLIGHT_PANEL_FONT_SCALE_KEY]) {
-    const nextScale = Number(changes[HIGHLIGHT_PANEL_FONT_SCALE_KEY].newValue);
-    if (Number.isFinite(nextScale)) {
-      highlightPanelState.fontScale = clampPanelFontScale(nextScale);
-      applyHighlightPanelFontScale();
-    }
   }
   if (changes.hkAISettings) {
     aiSettings = {
       ...aiSettings,
       ...(changes.hkAISettings.newValue ?? {}),
     };
-    applyAiSettingsToUI();
-  }
-  if (changes.hkGeneratedNotes) {
-    highlightPanelState.notesByPage = changes.hkGeneratedNotes.newValue ?? {};
-  }
-  {
-    const affectedKeys = Object.keys(changes);
-    const shouldRefresh =
-      affectedKeys.includes(pageKey) ||
-      affectedKeys.some((key) => isValidPageKey(key));
-    if (shouldRefresh) {
-      schedulePanelRefresh();
-    }
   }
 });
 
@@ -5999,35 +3636,14 @@ const setStoredHighlights = async (highlights, key = pageKey) => {
   }
 };
 
-const getPageMeta = async () => {
-  if (!storage) return {};
-  const stored = await storage.get(PAGE_META_KEY);
-  return stored[PAGE_META_KEY] ?? {};
-};
-
-const setPageMeta = async (meta) => {
-  if (!storage) return;
-  await storage.set({ [PAGE_META_KEY]: meta });
-};
-
 const ensurePageMetaTitle = async (url, title) => {
   if (!storage) return;
   if (typeof title !== "string" || !title.trim()) return;
   try {
-    const { meta } = await patchPageMetadata(url, {type:"title",title});
-    if (highlightPanelState.pageMeta[url]) {
-      highlightPanelState.pageMeta[url] = meta;
-    }
+    await patchPageMetadata(url, {type:"title",title});
   } catch (error) {
     console.debug("更新頁面標題失敗", error);
   }
-};
-
-const getPageTags = async (key = pageKey) => {
-  const meta = await getPageMeta();
-  const tags = meta[key]?.tags;
-  if (!Array.isArray(tags)) return [];
-  return Array.from(new Set(tags.map((tag) => tag.trim()).filter(Boolean)));
 };
 
 const setPageTags = (key, tags) => patchPageMetadata(key, {type:"replace-tags",tags});
@@ -6229,12 +3845,9 @@ const migrateLegacyPageData = () => {
   return legacyMigrationPromise;
 };
 
-// 重整後找不到對應文字（頁面改版／內容被移除）的標註數，給面板與提示用。
-let orphanHighlightCount = 0;
+// 重整後找不到對應文字（頁面改版／內容被移除）時，只提示一次。
 let orphanNotified = false;
 const notifyOrphanHighlights = (orphanCount, total) => {
-  orphanHighlightCount = orphanCount;
-  updateOrphanNotice();
   if (orphanNotified || orphanCount <= 0) return;
   orphanNotified = true;
   showHkToast(
@@ -6276,20 +3889,11 @@ const runRestoreAttempt = async (attempt) => {
   const { total, visible } = await restoreHighlights();
   if(sourceKey!==pageKey)return;
   checkPendingFocusHighlight();
-  if (!total) {
-    orphanHighlightCount = 0;
-    updateOrphanNotice();
-    return;
-  }
+  if (!total) return;
   // 只有真的有標註的頁面才記標題：單純瀏覽不留下任何紀錄。
   await ensurePageMetaTitle(sourceKey,sourceTitle);
   if(sourceKey!==pageKey)return;
-  if (visible >= total) {
-    // 全部還原成功（可能是這次或之前重試補上的）→ 清掉殘留的失聯狀態。
-    orphanHighlightCount = 0;
-    updateOrphanNotice();
-    return;
-  }
+  if (visible >= total) return;
   if (attempt < HIGHLIGHT_RETRY_DELAYS.length) {
     // 還有重試額度：內容可能還在延遲載入，先別判定為失聯。
     const nextDelay = HIGHLIGHT_RETRY_DELAYS[attempt] ?? 1200;
@@ -6339,7 +3943,6 @@ const applyHighlight = async (color) => {
     await persistColorPalette([...colorPalette, normalizedColor]);
   }
   await ensurePageMetaTitle(pageKey, document.title);
-  await refreshHighlightPanelIfVisible();
   return highlightId;
 };
 
@@ -6348,8 +3951,7 @@ const handleSelectionIntent = () => {
   const activeEl = document.activeElement;
   const isInsideHighlightUi =
     activeEl instanceof Node &&
-    ((highlightMenu && highlightMenu.contains(activeEl)) ||
-      (highlightPanel && highlightPanel.contains(activeEl)));
+    highlightMenu?.contains(activeEl);
   if (
     highlightMenu &&
     highlightMenu.style.display !== "none" &&
@@ -6653,11 +4255,6 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     })();
     return true;
   }
-  if (message?.type === "OPEN_AI_SETTINGS") {
-    openHighlightPanel({ view: "settings" });
-    sendResponse({ success: true });
-    return false;
-  }
   if (message?.type === "DELETE_GUIDE_ITEM" || message?.type === "DELETE_PAGE_NOTES") {
     (async () => {
       try {
@@ -6677,22 +4274,6 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (hasSteps) startGuidedReading();
     sendResponse({ success: hasSteps });
     return false;
-  }
-  if (message?.type === "OPEN_PAGE_PANEL") {
-    openHighlightPanel()
-      .then(() => sendResponse({ success: true, visible: true }))
-      .catch((error) =>
-        sendResponse({ success: false, error: error?.message })
-      );
-    return true;
-  }
-  if (message?.type === "TOGGLE_PAGE_PANEL") {
-    toggleHighlightPanel()
-      .then((visible) => sendResponse({ success: true, visible }))
-      .catch((error) =>
-        sendResponse({ success: false, error: error?.message })
-      );
-    return true;
   }
   if (message?.type === "APPLY_HIGHLIGHT") {
     // 快捷鍵不帶顏色 → 用目前選的顏色
@@ -6754,23 +4335,13 @@ const onUrlChanged = (next) => {
   else hidePreviewConfirmBar();
   globalThis.HkReadingDeskUI?.navigate();
   globalThis.HkPageAnnotations?.reload();
-  highlightPanelState.activeKey = pageKey;
-
-  // 重設失聯狀態：新頁要重新統計，不可沿用舊頁的數字／已通知旗標。
-  orphanHighlightCount = 0;
+  // 新頁要重新提示失聯標註，不沿用舊頁的已通知旗標。
   orphanNotified = false;
-  try {
-    updateOrphanNotice();
-  } catch (_e) {}
 
   // 重新還原；restoreHighlights 對已存在的標記是冪等的，重試階梯會處理
   // SPA 延遲渲染。有標註時 attemptRestoreHighlights 會更新標題。
   attemptRestoreHighlights(0);
 
-  // 面板若開著，讓它跟著切到新頁。
-  try {
-    refreshHighlightPanelIfVisible();
-  } catch (_e) {}
   notifyPageChanged();
 };
 
@@ -6944,7 +4515,6 @@ const startFragmentShareImport = (payload) => {
       const res = await applySharedPayload(payload, { overwrite, source });
       synchronizeCurrentLocation();
       if (source !== pageKey) { bar.remove(); return; }
-      await refreshHighlightPanelIfVisible();
       if (source !== pageKey) { bar.remove(); return; }
       msg.textContent = t("share.done", {
         count: res.highlight?.appliedCount || 0,
@@ -7453,10 +5023,7 @@ const renderGuidedBar = () => {
 const startGuidedReading = () => {
   destroyGuidedBar();
   const steps = collectGuidedSteps();
-  if (!steps.length) {
-    setAiPanelStatus(t("ai.errNoHighlightGuided"), true);
-    return;
-  }
+  if (!steps.length) return;
 
   guidedReadingState = { steps, index: 0, focusedEl: null };
 
@@ -7611,142 +5178,19 @@ window.addEventListener(
   () => {
     updateTranslatedHighlightOverlays();
     closeHighlightMenu();
-    // No data changed on resize — just keep the floating panel inside the
-    // viewport. (A full re-render here re-read all of storage and caused
-    // visible jank while resizing.)
-    if (highlightPanelState.position && highlightPanel) {
-      setHighlightPanelPosition(
-        highlightPanelState.position.x,
-        highlightPanelState.position.y,
-        false
-      );
-    }
   },
   true
 );
 document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape") return;
-  // 由內而外關閉：翻譯卡 → 設定抽屜 → 面板，別一次全收掉。
+  // 翻譯卡開著時先只關它。
   if (floatingTranslateCard && floatingTranslateCard.style.display !== "none") {
     hideTranslateCard();
     return;
   }
-  if (highlightPanelEls?.drawer?.classList.contains("is-open")) {
-    highlightPanelEls.toggleDrawer?.(false);
-    return;
-  }
   closeHighlightMenu();
   hideFloatingButton();
-  closeHighlightPanel();
 });
-const handleDownloadAllHighlights = async () => {
-  try {
-    if (!storage) throw new Error(t("ai.errStorageUnavailable"));
-    const pages = HkParsers.collectBackupPages(await storage.get(null));
-    if (!pages.length) {
-      setArchiveStatus(t("archive.nothingToDownload"), true);
-      return;
-    }
-    const payload = {
-      type: "highlight-keeper-bulk",
-      version: 2,
-      exportedAt: Date.now(),
-      pages,
-    };
-    const blob = new Blob([JSON.stringify(payload, null, 2)], {
-      type: "application/json",
-    });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "highlight-keeper-all.json";
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-    setArchiveStatus(t("archive.downloaded"));
-  } catch (error) {
-    console.debug("下載全部筆記失敗", error);
-    setArchiveStatus(error?.message || t("archive.downloadFailed"), true);
-  }
-};
-
-const mergeBulkImportPayload = async (files) => {
-  if (!files?.length) return;
-  try {
-    setArchiveStatus(t("archive.importing"));
-    const fileTexts = await Promise.all(Array.from(files).map((file) => file.text()));
-    const bulkPagesOf = (text) => {
-      try {
-        const parsed = JSON.parse(text);
-        return Array.isArray(parsed?.pages) ? parsed.pages : null;
-      } catch (_error) {
-        return null; // 下面的舊格式解析會回報 JSON 錯誤
-      }
-    };
-    const bulkPages = HkParsers.normalizeBulkPages(fileTexts.flatMap((text) => bulkPagesOf(text) || []));
-    const bulk = HkParsers.pagesToStorageUpdates(bulkPages, await storage.get(null));
-    const deskImports = bulk.updates.hkReadingDesks;
-    delete bulk.updates.hkReadingDesks;
-    if (Object.keys(bulk.updates).length) await storage.set(bulk.updates);
-    if (deskImports && Object.keys(deskImports).length) {
-      const imported = await chrome.runtime.sendMessage({type:"HK_DESK_BATCH",operations:bulk.imported.filter(pageKey=>deskImports[pageKey]).map(pageKey=>({pageKey,value:deskImports[pageKey]}))});
-      if (!imported?.success) throw new Error(imported?.error || t("storage.saveFailed"));
-    }
-    const allEntries = fileTexts
-      .filter((text) => !bulkPagesOf(text))
-      .flatMap((text) => parseImportedHighlightsPayload(text));
-    const normalized = allEntries
-      .map((entry, index) => normalizeImportedHighlightEntry(entry, index))
-      .filter(Boolean);
-    if (!normalized.length && !bulkPages.length) {
-      throw new Error(t("manager.errNoImport"));
-    }
-    const grouped = new Map();
-    normalized.forEach((entry) => {
-      if (!grouped.has(entry.url)) {
-        grouped.set(entry.url, []);
-      }
-      grouped.get(entry.url).push(entry);
-    });
-    const urls = Array.from(grouped.keys());
-    const existing = await storage.get(urls);
-    const updates = {};
-    const skipped = [];
-    grouped.forEach((list, url) => {
-      if (Array.isArray(existing[url]) && existing[url].length) {
-        skipped.push(url);
-        return;
-      }
-      updates[url] = list.map(({ title, ...rest }) => rest);
-    });
-    if (!Object.keys(updates).length && !bulk.imported.length) {
-      throw new Error(t("ai.allSkipped"));
-    }
-    if (Object.keys(updates).length) await storage.set(updates);
-    await Promise.all(
-      normalized
-        .filter((entry) => entry.title)
-        .map((entry) => ensurePageMetaTitle(entry.url, entry.title))
-    );
-    setArchiveStatus(
-      t("ai.bulkImported", {
-        imported: Object.keys(updates).length + bulk.imported.length,
-        skipped: skipped.length + bulk.skipped.length,
-      })
-    );
-    await renderHighlightPanel();
-    attemptRestoreHighlights();
-  } catch (error) {
-    console.debug("匯入全部筆記失敗", error);
-    setArchiveStatus(error?.message || t("archive.importFailed"), true);
-  }
-};
-
-const handleBulkImportChange = (event) => {
-  const files = event.target.files;
-  mergeBulkImportPayload(files);
-};
 
 
 // Shared only within this extension's isolated content-script world.
@@ -7770,7 +5214,7 @@ globalThis.HkDeskBridge = {
       if(!previewData.length)hidePreviewConfirmBar();
       else if(previewData.length!==previousPreviewCount)showPreviewConfirmBar(previewData.length);
       document.querySelectorAll(`[${HIGHLIGHT_ATTR}]`).forEach(mark=>{if(selected===null||selected.has(mark.getAttribute(HIGHLIGHT_ATTR)))unwrapHighlightElement(mark);});
-      hideNoteTooltip();closeHighlightMenu();await refreshHighlightPanelIfVisible();notifyPageChanged();
+      hideNoteTooltip();closeHighlightMenu();notifyPageChanged();
     }
     return result;
   },

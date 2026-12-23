@@ -1,6 +1,6 @@
 # 功能總清單
 
-對應版本 1.8.4。操作步驟見 [README](../README.md)，版本差異見 [更新紀錄](../CHANGELOG.md)。
+對應版本 1.8.5。操作步驟見 [README](../README.md)，版本差異見 [更新紀錄](../CHANGELOG.md)。
 
 ## A. 標註核心（contentScript）
 
@@ -87,7 +87,7 @@
 | F1 | `normalizePageKey` 網址正規化（移除追蹤參數、保留已辨識的內容參數）|
 | F2 | `pageToMarkdown` 轉 Markdown（標籤／重點／摘要／脈絡／個人筆記／心智圖）|
 | F3 | AI 回覆解析：脈絡 / 名詞解釋 / 重點整理 / 閱讀地圖 / 標籤分段；相容舊版 `===重點===` 標記與反斜線跳脫的 Markdown |
-| F4 | storage keys：`hkColorPalette`、`hkLastColor`、`hkAISettings`、`__hk_page_meta__`、`hkGeneratedNotes`、`hkPersonalNotes`、`hkMindmaps`、`hkGithubSyncSettings`、`hkAutoSyncState`、`hkReadingDesks`、`hkReadingPreferences`、`hkDomainPolicy`、`hkPanelSide`（僅讀取舊設定）、`hkPanelPosition`、`hkPanelFontScale`、`hkLang` |
+| F4 | storage keys：`hkColorPalette`、`hkLastColor`、`hkAISettings`、`__hk_page_meta__`、`hkGeneratedNotes`、`hkPersonalNotes`、`hkMindmaps`、`hkGithubSyncSettings`、`hkAutoSyncState`、`hkReadingDesks`、`hkReadingPreferences`、`hkDomainPolicy`、`hkPanelFontScale`、`hkLang` |
 
 ## 後續方向
 
