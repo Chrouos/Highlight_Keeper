@@ -126,6 +126,12 @@ node scripts/screenshots.mjs      # 中文，存到 docs/images/
 node scripts/screenshots.mjs en   # 英文，存到 docs/images/en/
 ```
 
+重做商店宣傳圖塊，存到 `docs/images/promo/`：
+
+```sh
+node scripts/promo.mjs
+```
+
 重做介紹影片（需要 ffmpeg）：
 
 ```sh
@@ -133,7 +139,7 @@ node scripts/video.mjs zh
 node scripts/video.mjs en
 ```
 
-這些命令把擴充功能裝進獨立的 Chrome，用示範資料操作真實介面，不會讀取你平常使用的 Chrome。截圖是六張 1280×800 的圖。影片是 1920×1080，存到 `docs/video/`，配樂由程式產生。
+這些命令都使用獨立的 Chrome，不會讀取你平常使用的 Chrome。截圖與影片會載入擴充功能，用示範資料操作真實介面。截圖是六張 1280×800 的圖。影片是 1920×1080，存到 `docs/video/`，配樂由程式產生。
 
 瀏覽器測試頁使用真實的 DOM 與 CSS，擴充功能 API 則是模擬的。網站相容性與 GitHub 連線仍需在實際環境確認。
 
@@ -148,7 +154,7 @@ node scripts/video.mjs en
 | `auto-sync.js`、`share-link.js`、`parsers.js` | 同步、GitHub API、分享與資料解析 |
 | `test/`、`work/verification/` | 回歸與瀏覽器檢查 |
 | `_locales/` | 商店摘要與快捷鍵說明的中英文 |
-| `scripts/` | 檢查、截圖與影片命令 |
+| `scripts/` | 檢查、截圖、宣傳圖塊與影片命令 |
 
 ## 其他文件
 
@@ -157,3 +163,4 @@ node scripts/video.mjs en
 - [隱私權政策](PRIVACY.md)
 - [後續方向](ROADMAP.md)
 - [介面原則](docs/UX_GUIDELINES.md)
+- [商店上架資料](docs/store-listing.md)
