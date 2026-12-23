@@ -20,7 +20,7 @@
       "popup.statusLinkCopied": "分享連結已複製！對方點開就是原文，裝了擴充會自動跳「匯入」",
       "popup.statusLinkUploading": "筆記較多，改上傳到 GitHub 產生連結中…",
       "popup.statusLinkCopiedGithub": "已複製 GitHub 分享連結（筆記較多放不進網址，改放你的備份 repo）",
-      "popup.errLinkTooLong": "筆記太多放不進連結。請先在「管理所有筆記」設定 GitHub 備份，或改用「下載本頁 JSON」",
+      "popup.errLinkTooLong": "筆記太多放不進連結。請先在「收藏總覽」設定 GitHub 備份，或改用「下載 JSON」",
       "popup.errLinkShare": "產生分享連結失敗，請稍後再試",
       // ── popup（重做後的三個快捷區塊）─────────────────
       "popup.copyNotesShort": "複製 Markdown",
@@ -650,7 +650,7 @@
       "archive.downloadFailed": "下載全部筆記失敗",
       "archive.importing": "匯入中…",
       "archive.importFailed": "匯入全部筆記失敗",
-      "storage.quotaToast": "儲存空間不足，這筆標註可能沒存成功。請到「管理所有筆記」清理舊資料。",
+      "storage.quotaToast": "儲存空間不足，這筆標註可能沒存成功。請到「收藏總覽」清理舊資料。",
       "storage.saveFailed": "標註儲存失敗，請重試。",
 
       // ── AI prompts (sent to model) ───────────────────────
@@ -670,7 +670,7 @@
       "popup.statusLinkCopied": "Share link copied! It opens the original page — the extension offers Import automatically",
       "popup.statusLinkUploading": "Lots of notes — uploading to GitHub to build the link…",
       "popup.statusLinkCopiedGithub": "GitHub share link copied (too many notes for a URL, stored in your backup repo)",
-      "popup.errLinkTooLong": "Too many notes for a link. Set up GitHub backup in \"Manage all notes\" or use \"Download JSON\"",
+      "popup.errLinkTooLong": "Too many notes for a link. Set up GitHub backup in the library, or use \"Download JSON\"",
       "popup.errLinkShare": "Failed to build share link, please try again",
       // ── popup (redesigned quick actions) ───────────────
       "popup.copyNotesShort": "Copy Markdown",
@@ -1302,7 +1302,7 @@
       "archive.downloadFailed": "Failed to download all notes",
       "archive.importing": "Importing…",
       "archive.importFailed": "Failed to import all notes",
-      "storage.quotaToast": "Storage is full; this highlight may not have been saved. Open \"Manage all notes\" to clear old data.",
+      "storage.quotaToast": "Storage is full; this highlight may not have been saved. Open the library to clear old data.",
       "storage.saveFailed": "Failed to save highlight, please try again.",
 
       // ── AI prompts ───────────────────────────────────────
