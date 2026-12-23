@@ -54,7 +54,17 @@ Data is sent only when you use translation, AI, share links or GitHub backup.
 
 英文版使用 `docs/images/en/` 裡的同名檔案。
 
+- 通用資產與英文頁：英文版
+- 繁體中文頁的在地化資產：中文版
+
 `hover-note.png` 與第 1 張的內容相近，因此不放。
+
+## 宣傳圖塊
+
+所有語言共用，用 `node scripts/promo.mjs` 重新產生。
+
+- 小型（440×280）：`docs/images/promo/small-440x280.png`
+- 跑馬燈（1400×560）：`docs/images/promo/marquee-1400x560.png`
 
 ## 介紹影片
 

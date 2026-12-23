@@ -14,7 +14,7 @@ function run(binary,args,label,options={}){
   return result.stdout;
 }
 const sourceFiles=readdirSync(root).filter(name=>name.endsWith('.js'));
-for(const file of [...sourceFiles,'scripts/check.mjs','scripts/screenshots.mjs','scripts/video.mjs','scripts/demo/chrome.mjs','scripts/demo/content.mjs','scripts/video/record.mjs','scripts/video/soundtrack.mjs'])run(process.execPath,['--check',file],file);
+for(const file of [...sourceFiles,'scripts/check.mjs','scripts/screenshots.mjs','scripts/promo.mjs','scripts/video.mjs','scripts/demo/chrome.mjs','scripts/demo/content.mjs','scripts/video/record.mjs','scripts/video/soundtrack.mjs'])run(process.execPath,['--check',file],file);
 console.log('PASS syntax checks');
 const tests=readdirSync(join(root,'test')).filter(name=>name.endsWith('.js')).sort();
 for(const file of tests)run(process.execPath,[join('test',file)],file);
